@@ -59,7 +59,7 @@ Eclipse users: *File → Import → Existing Maven Projects* on `backend/`.
    | `SUPABASE_DB_URL` | `jdbc:postgresql://aws-...pooler.supabase.com:5432/postgres?user=postgres.xurfounmawoasophhxpg&password=...&sslmode=require` | required |
    | `COMPASS_DEV_AUTH` | `true` | **local only** — lets you send `X-Dev-User-Id` instead of logging in |
    | `GOOGLE_CLIENT_ID` | `...apps.googleusercontent.com` | Google Sign-In |
-   | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | Mailpit locally |
+   | `SMTP_HOST` / `SMTP_PORT` | `localhost` / `1025` | Mailpit locally; set `SMTP_HOST=` (empty) to print emails in the console instead |
    | `PUBLIC_SITE_URL` | `http://localhost:5173` | used in email + guest links |
 
    Deploy to Tomcat with context root `/` (or set `VITE_BACKEND_URL` below to include your context path), start it,
@@ -91,8 +91,12 @@ Templates live in git; real values never do. `.env`, `.env.local` and `.env.*.lo
 - Restart Tomcat, or the Vite dev server, after changing a value. Vercel needs a redeploy.
 - The session cookie is `Secure`. Chrome and Firefox accept it on `http://localhost`, but Safari does not, so test
   local sign-in in Chrome or Firefox.
-- Seeded accounts have no password. To sign in as one, use *Forgot password* on the sign-in page. While Raegen's
-  email queue is still a stub, the 6-digit code is printed in the Tomcat console (`[EMAIL STUB]`).
+- Seeded accounts have no password. To sign in as one, use *Forgot password* on the sign-in page. The 6-digit code
+  is emailed by a background job within about 30 seconds: read it in Mailpit (http://localhost:8025), or set
+  `SMTP_HOST=` (empty) to have it printed in the Tomcat console (`[MAIL]`).
+- Every running backend with jobs enabled sends from the `email_queue` of the database it is connected to. When
+  pointing a local backend at the shared database, set `COMPASS_JOBS_ENABLED=false` so it does not take the
+  deployed app's emails.
 
 ## Commands
 

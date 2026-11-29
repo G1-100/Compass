@@ -124,7 +124,8 @@ public final class AppContext implements AutoCloseable {
         EmailQueue emailQueue = new EmailQueue(emailQueueDao);                                         // Raegen
         ProjectService projectService = new ProjectService(db, projectDao, permissions);               // Solomon
         NotificationService notificationService =
-                new NotificationService(db, notificationDao, emailQueue, projectService);              // Raegen
+                new NotificationService(db, notificationDao, emailQueue, projectService,               // Raegen
+                        config.publicSiteUrl());
         AuditLogService auditLog = new AuditLogService(db, auditDao, permissions);                     // Solomon
         ActivityService activity = new ActivityService(db, activityDao);                               // Adam
 
@@ -187,7 +188,7 @@ public final class AppContext implements AutoCloseable {
         new NotificationController(notificationService).register(router);
 
         // ---- Background jobs ----
-        Mailer mailer = config.smtpHost() == null ? new LoggingMailer() : new SmtpMailer(config);
+        Mailer mailer = config.smtpHost().isBlank() ? new LoggingMailer() : new SmtpMailer(config);
         scheduler.register(new EmailSenderJob(db, emailQueueDao, mailer, clock));                       // Raegen
         scheduler.register(new CheckinReminderJob(db, checkinDao, notificationService, clock));          // Graham
         scheduler.register(new RiskDetectionJob(db, workloadDao, drift, lateRisk, alerts, clock));        // Liv
