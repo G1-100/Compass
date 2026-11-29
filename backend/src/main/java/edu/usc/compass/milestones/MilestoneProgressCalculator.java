@@ -1,9 +1,13 @@
 package edu.usc.compass.milestones;
 
-import edu.usc.compass.common.Todo;
+import edu.usc.compass.common.Rules;
+import edu.usc.compass.milestones.model.MilestoneModels.DeadlineStatus;
 import edu.usc.compass.milestones.model.MilestoneModels.LinkedTask;
 import edu.usc.compass.milestones.model.MilestoneModels.MilestoneProgress;
+import edu.usc.compass.tasks.model.TaskModels.TaskStatus;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -21,6 +25,35 @@ public class MilestoneProgressCalculator {
      * Example: Done MINOR (1) + unfinished EXTREME (8) -> 11.11%.
      */
     public MilestoneProgress calculate(LocalDate targetDate, List<LinkedTask> linkedTasks, LocalDate today) {
-        throw Todo.of("Siya", "MilestoneProgressCalculator.calculate");
+        if (linkedTasks.isEmpty()) {
+            return new MilestoneProgress(null, deadlineStatus(targetDate, today, false));
+        }
+        int totalPoints = 0;
+        int donePoints = 0;
+        for (LinkedTask task : linkedTasks) {
+            int points = task.effort().points();
+            totalPoints += points;
+            if (task.status() == TaskStatus.DONE) {
+                donePoints += points;
+            }
+        }
+        double percent = BigDecimal.valueOf(donePoints)
+                .multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(totalPoints), 2, RoundingMode.HALF_UP)
+                .doubleValue();
+        return new MilestoneProgress(percent, deadlineStatus(targetDate, today, donePoints == totalPoints));
+    }
+
+    private DeadlineStatus deadlineStatus(LocalDate targetDate, LocalDate today, boolean complete) {
+        if (complete) {
+            return DeadlineStatus.COMPLETE;
+        }
+        if (targetDate.isBefore(today)) {
+            return DeadlineStatus.OVERDUE;
+        }
+        if (!targetDate.isAfter(today.plusDays(Rules.LATE_RISK_WINDOW_DAYS))) {
+            return DeadlineStatus.APPROACHING;
+        }
+        return DeadlineStatus.ON_SCHEDULE;
     }
 }

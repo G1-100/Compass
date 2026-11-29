@@ -1,0 +1,25 @@
+/* styles for the sprints and milestones pages. owner: Siya. */
+.sprints-page, .milestones-page { display: grid; gap: 16px; }
+.sprint-notice { background: #dafbe1; border: 1px solid #4ac26b; border-radius: 6px; padding: 8px 12px; margin: 0; }
+.sprint-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; }
+.sprint-form label, .milestone-form label { display: grid; gap: 4px; font-size: 0.875rem; }
+.sprint-form .form-error, .milestone-form .form-error { flex-basis: 100%; }
+.sprint-list, .backlog-list, .milestone-list, .task-picker { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.sprint-row, .milestone, .backlog-section { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 12px 16px; }
+.sprint-row, .milestone-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.sprint-row .actions, .milestone .actions { margin-left: auto; display: flex; gap: 8px; }
+.status-badge { font-size: 0.75rem; font-weight: 600; border-radius: 999px; padding: 2px 8px; border: 1px solid #d0d7de; background: #f6f8fa; }
+.status-badge.active, .status-badge.on_schedule { background: #ddf4ff; border-color: #54aeff; }
+.status-badge.completed, .status-badge.complete { background: #dafbe1; border-color: #4ac26b; }
+.status-badge.approaching { background: #fff8c5; border-color: #d4a72c; }
+.status-badge.overdue { background: #ffebe9; border-color: #ff8182; }
+.milestone.approaching { border-left: 4px solid #d4a72c; }
+.milestone.overdue { border-left: 4px solid #cf222e; }
+.progress { height: 8px; background: #eaeef2; border-radius: 4px; overflow: hidden; }
+.progress-fill { height: 100%; background: #1a7f37; }
+.milestone-form { display: grid; gap: 12px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; }
+.task-picker { max-height: 220px; overflow-y: auto; border: 1px solid #d0d7de; border-radius: 6px; padding: 8px; }
+.task-picker label { display: flex; gap: 8px; align-items: center; }
+.dialog .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
+.progress-row { display: flex; align-items: center; gap: 12px; }
+.progress-row .progress { flex: 1; }
