@@ -28,9 +28,10 @@ public class InvitationService {
     private final NotificationService notifications;
     private final PermissionService permissions;
     private final Clock clock;
+    private final String publicSiteUrl;
 
     public InvitationService(Database db, InvitationDao invitationDao, MembershipDao membershipDao, EmailQueue emailQueue,
-                             NotificationService notifications, PermissionService permissions, Clock clock) {
+                             NotificationService notifications, PermissionService permissions, Clock clock, String publicSiteUrl) {
         this.db = db;
         this.invitationDao = invitationDao;
         this.membershipDao = membershipDao;
@@ -38,6 +39,7 @@ public class InvitationService {
         this.notifications = notifications;
         this.permissions = permissions;
         this.clock = clock;
+        this.publicSiteUrl = publicSiteUrl;
     }
 
     /**
