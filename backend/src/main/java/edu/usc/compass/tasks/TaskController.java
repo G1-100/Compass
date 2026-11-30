@@ -38,6 +38,8 @@ public final class TaskController {
             var t = tasks.create(ctx.auth(), ctx.pathLong("projectId"), ctx.body(CreateTaskRequest.class));
             return ctx.created("/api/tasks/" + t.taskId(), t);
         });
+        r.get("/api/projects/{projectId}/tasks/suggestions", SIGNED_IN,
+                ctx -> suggestions.listPending(ctx.auth(), ctx.pathLong("projectId"), ctx.page()));
         r.post("/api/projects/{projectId}/tasks/suggestions", SIGNED_IN, ctx -> {
             var t = suggestions.suggest(ctx.auth(), ctx.pathLong("projectId"), ctx.body(SuggestTaskRequest.class));
             return ctx.created("/api/tasks/" + t.taskId(), t);

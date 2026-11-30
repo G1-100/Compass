@@ -18,11 +18,12 @@ public final class TaskDtos {
     }
 
     /**
-     * PATCH: fields left out stay unchanged. To move a task to the backlog send "moveToBacklog": true
-     * (JSON null cannot be told apart from "not sent" with plain records).
+     * PATCH: fields left out stay unchanged. JSON null cannot be told apart from "not sent" with plain records, so:
+     * to move a task to the backlog send "moveToBacklog": true; to remove the due date send "clearDueDate": true;
+     * to clear the description send "description": "".
      */
     public record UpdateTaskRequest(String title, String description, LocalDate dueDate, EffortLevel effort,
-                                    Long sprintId, Boolean moveToBacklog, int version) {
+                                    Long sprintId, Boolean moveToBacklog, Boolean clearDueDate, int version) {
     }
 
     public record UpdateStatusRequest(TaskStatus status, int version) {
