@@ -129,11 +129,12 @@ public final class AppContext implements AutoCloseable {
         ActivityService activity = new ActivityService(db, activityDao);                               // Adam
 
         // ---- Workload and risk (Liv) ----
-        AlertService alerts = new AlertService(db, alertDao, projectService, notificationService);
+        AlertService alerts = new AlertService(db, alertDao, projectService, notificationService, projectDao, membershipDao);
         WorkloadService workloadService =
-                new WorkloadService(db, workloadDao, taskDao, new WorkloadCalculator(), alerts, projectService);
-        LateRiskDetector lateRisk = new LateRiskDetector(checkinDao, workloadDao);
-        DriftDetector drift = new DriftDetector(taskDao, commentDao, checkinDao, membershipDao, alerts);
+                new WorkloadService(db, workloadDao, taskDao, new WorkloadCalculator(), alerts, projectService,
+                        projectDao, membershipDao);
+        LateRiskDetector lateRisk = new LateRiskDetector(checkinDao, workloadDao, taskDao);
+        DriftDetector drift = new DriftDetector(taskDao, commentDao, checkinDao, membershipDao, alerts, projectDao);
 
         // ---- Auth (Gavin) ----
         this.sessionManager = new SessionManager(sessionDao, clock);
@@ -191,7 +192,7 @@ public final class AppContext implements AutoCloseable {
         Mailer mailer = config.smtpHost() == null ? new LoggingMailer() : new SmtpMailer(config);
         scheduler.register(new EmailSenderJob(db, emailQueueDao, mailer, clock));                       // Raegen
         scheduler.register(new CheckinReminderJob(db, checkinDao, notificationService, clock));          // Graham
-        scheduler.register(new RiskDetectionJob(db, workloadDao, drift, lateRisk, alerts, clock));        // Liv
+        scheduler.register(new RiskDetectionJob(db, workloadDao, drift, lateRisk, alerts, clock, taskDao));        // Liv
     }
 
     public void start() {
