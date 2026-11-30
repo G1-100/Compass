@@ -1,10 +1,7 @@
 package edu.usc.compass.notifications;
 
-import edu.usc.compass.common.Todo;
 import edu.usc.compass.notifications.dao.EmailQueueDao;
 import edu.usc.compass.notifications.model.NotificationModels.EmailMessage;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
 import java.sql.Connection;
 
@@ -15,7 +12,8 @@ import java.sql.Connection;
  */
 public class EmailQueue {
 
-    private static final Logger log = LoggerFactory.getLogger(EmailQueue.class);
+    /** email_queue.subject is VARCHAR(300). */
+    private static final int SUBJECT_LIMIT = 300;
 
     private final EmailQueueDao emailQueueDao;
 
@@ -23,13 +21,8 @@ public class EmailQueue {
         this.emailQueueDao = emailQueueDao;
     }
 
-    /**
-     * Queue one email. Stub: logs the email instead (so during development you can read activation and reset
-     * codes in the Tomcat console) and inserts nothing.
-     */
+    /** Queue one email. Nothing is logged here: bodies can contain activation and reset codes. */
     public void enqueue(Connection c, String toEmail, EmailMessage message) {
-        // TODO(Raegen): emailQueueDao.insert(c, toEmail, message.subject(), message.body());
-        Todo.noop("Raegen", "EmailQueue.enqueue");
-        log.info("[EMAIL STUB] to={} subject={}\n{}", toEmail, message.subject(), message.body());
+        emailQueueDao.insert(c, toEmail, Text.truncate(message.subject(), SUBJECT_LIMIT), message.body());
     }
 }

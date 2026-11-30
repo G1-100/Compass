@@ -22,6 +22,15 @@ public final class Rules {
 
     // Email (Raegen)
     public static final int MAX_EMAIL_ATTEMPTS = 3;
+    /** Wait before the first retry; each later retry waits 5x longer. */
+    public static final Duration EMAIL_RETRY_DELAY = Duration.ofMinutes(1);
+    /** A claimed email not marked sent or failed within this time (server stopped mid-send) is claimed again. */
+    public static final Duration EMAIL_CLAIM_LEASE = Duration.ofMinutes(10);
+
+    // Notifications (Raegen)
+    public static final int NOTIFICATION_MESSAGE_LIMIT = 1_000;
+    public static final int MIN_REMINDER_LEAD_MINUTES = 5;
+    public static final int MAX_REMINDER_LEAD_MINUTES = 7 * 24 * 60;
 
     // Auth (Gavin)
     public static final Duration SESSION_TIMEOUT = Duration.ofMinutes(30);
