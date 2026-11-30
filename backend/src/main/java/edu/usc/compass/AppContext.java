@@ -148,8 +148,8 @@ public final class AppContext implements AutoCloseable {
         TeamService teamService = new TeamService(db, teamDao, membershipDao, permissions);
         MembershipService membershipService =
                 new MembershipService(db, membershipDao, auditLog, notificationService, permissions);
-        InvitationService invitationService = new InvitationService(db, invitationDao, membershipDao, emailQueue,
-                notificationService, permissions, clock, config.publicSiteUrl());
+        InvitationService invitationService = new InvitationService(db, teamDao, invitationDao, membershipDao,
+                emailQueue, notificationService, permissions, clock, config.publicSiteUrl());
 
         // ---- Tasks (Adam) ----
         TaskService taskService = new TaskService(db, taskDao, projectService, permissions, activity,
