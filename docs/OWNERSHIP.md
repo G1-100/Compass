@@ -81,7 +81,7 @@ Backend `notifications/` · Frontend `features/notifications/` · Tests `Notific
 - [ ] `EmailSenderJob`: claim with SKIP LOCKED, send, retry up to 3, mark failed [Stress 6]
 - [x] `SmtpMailer` (Mailpit locally, provider in production)
 - [x] Email provider setup, suggested Resend (any SMTP provider works; only the `SMTP_*` env vars change). Give the SMTP values to Ramanjot for Render
-- [ ] DAOs: `NotificationDao`, `EmailQueueDao`
+- [x] DAOs: `NotificationDao`, `EmailQueueDao`
 - [x] UI: Notification bell with unread badge, Notifications page, Notification settings
 
 ## Platforms
