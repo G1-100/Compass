@@ -134,7 +134,7 @@ describe('NotificationBell', () => {
     renderAt('/', <NotificationBell />);
 
     expect(await screen.findByText('99+')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Alerts, 120 unread' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Notifications, 120 unread' })).toBeInTheDocument();
 
     act(() => announceNotificationsChanged());
 
