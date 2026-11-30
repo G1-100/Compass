@@ -248,6 +248,38 @@ public class MembershipDao {
         }
     }
 
+    public boolean hasMemberWithEmail(
+            Connection c,
+            long teamId,
+            String email
+    ) throws SQLException {
+        String sql = """
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM team_memberships tm
+                    JOIN users u
+                      ON u.user_id = tm.user_id
+                    WHERE tm.team_id = ?
+                      AND lower(u.email) = lower(?)
+                ) AS is_member
+                """;
+    
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setLong(1, teamId);
+            ps.setString(2, email);
+    
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException(
+                            "Checking team membership did not return a result."
+                    );
+                }
+    
+                return rs.getBoolean("is_member");
+            }
+        }
+    }
+  
     private Membership mapMembership(ResultSet rs) throws SQLException {
         OffsetDateTime joinedAt =
                 rs.getObject("joined_at", OffsetDateTime.class);
