@@ -607,7 +607,6 @@ class TeamsTestPlan {
         );
     }
 
-    @Disabled("Invitation acceptance is not implemented yet")
     @Test
     void unit10_acceptInvitationAsLead() throws Exception {
         // Arrange: user 7 is invited as a lead and is not yet a member.
@@ -813,6 +812,7 @@ class TeamsTestPlan {
 
         final Database db = mock(Database.class);
         final Connection connection = mock(Connection.class);
+        final TeamDao teamDao = mock(TeamDao.class);
         final InvitationDao invitationDao = mock(InvitationDao.class);
         final MembershipDao membershipDao = mock(MembershipDao.class);
         final EmailQueue emailQueue = mock(EmailQueue.class);
@@ -825,6 +825,7 @@ class TeamsTestPlan {
 
         final InvitationService service = new InvitationService(
                 db,
+                teamDao,
                 invitationDao,
                 membershipDao,
                 emailQueue,
