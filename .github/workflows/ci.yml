@@ -29,6 +29,10 @@ jobs:
       COMPASS_TEST_DB_URL: jdbc:postgresql://localhost:5432/compass_test
       COMPASS_TEST_DB_USER: compass_test
       COMPASS_TEST_DB_PASSWORD: compass_test_password
+      # The Postgres test classes each create and drop their own schema in this database.
+      COMPASS_TASKS_TEST_DB_URL: jdbc:postgresql://localhost:5432/compass_test?user=compass_test&password=compass_test_password
+      COMPASS_NOTIFICATION_TEST_DB_URL: jdbc:postgresql://localhost:5432/compass_test?user=compass_test&password=compass_test_password
+      COMPASS_CHECKIN_TEST_DB_URL: jdbc:postgresql://localhost:5432/compass_test?user=compass_test&password=compass_test_password
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
