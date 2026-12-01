@@ -12,6 +12,7 @@ import edu.usc.compass.notifications.NotificationService;
 import edu.usc.compass.notifications.model.NotificationModels.NotificationRequest;
 import edu.usc.compass.notifications.model.NotificationModels.NotificationType;
 import edu.usc.compass.teams.TeamDtos.CreateTeamRequest;
+import edu.usc.compass.teams.TeamDtos.InviteRequest;
 import edu.usc.compass.teams.TeamDtos.RenameTeamRequest;
 import edu.usc.compass.teams.dao.InvitationDao;
 import edu.usc.compass.teams.dao.MembershipDao;
@@ -48,193 +49,262 @@ class TeamsTestPlan {
     private static final Instant NOW =
             Instant.parse("2026-11-04T12:00:00Z");
 
-    @Disabled("Not implemented yet")
     @Test
-    void wb6_lastLeadGuardBlocksDemoteAndLeave() {}
+    void wb6_lastLeadGuardBlocksDemoteAndLeave() throws Exception {
+        MembershipAction[] actions = {
+                MembershipAction.CHANGE_ROLE,
+                MembershipAction.LEAVE
+        };
+
+        for (MembershipAction action : actions) {
+            for (int leadCount : new int[] {1, 2}) {
+                MembershipFixture f = new MembershipFixture();
+
+                Membership target = membership(
+                        100L, 7L, "Alex", TeamRole.LEAD, 3
+                );
+                Membership otherLead = membership(
+                        102L, 8L, "Jordan", TeamRole.LEAD, 1
+                );
+
+                List<Membership> leads = leadCount == 1
+                        ? List.of(target)
+                        : List.of(target, otherLead);
+
+                when(f.membershipDao.findLeadsForUpdate(
+                        f.connection, 10L
+                )).thenReturn(leads);
+
+                when(f.membershipDao.findForUpdate(
+                        f.connection, 10L, 7L
+                )).thenReturn(Optional.of(target));
+
+                TeamRole newRole = action == MembershipAction.CHANGE_ROLE
+                        ? TeamRole.MEMBER
+                        : null;
+
+                Integer version = action == MembershipAction.CHANGE_ROLE
+                        ? Integer.valueOf(3)
+                        : null;
+
+                if (leadCount == 1) {
+                    ApiException error = assertThrows(
+                            ApiException.class,
+                            () -> f.service.updateTeamMembership(
+                                    f.ctx, 10L, 7L,
+                                    action, newRole, version
+                            ),
+                            "The only lead must not lose their role: " + action
+                    );
+
+                    assertApiError(error, 409, ErrorCode.INVALID_STATE);
+
+                    verifyMembershipReads(f, 7L);
+                    verifyNoMoreInteractions(f.membershipDao);
+                    verifyNoInteractions(f.auditLog, f.notifications);
+                } else {
+                    assertDoesNotThrow(() ->
+                            f.service.updateTeamMembership(
+                                    f.ctx, 10L, 7L,
+                                    action, newRole, version
+                            )
+                    );
+
+                    var order = inOrder(
+                            f.membershipDao, f.auditLog, f.notifications
+                    );
+
+                    order.verify(f.membershipDao)
+                            .findLeadsForUpdate(f.connection, 10L);
+                    order.verify(f.membershipDao)
+                            .findForUpdate(f.connection, 10L, 7L);
+
+                    if (action == MembershipAction.CHANGE_ROLE) {
+                        order.verify(f.membershipDao).updateRole(
+                                f.connection, 100L, TeamRole.MEMBER, 4
+                        );
+
+                        order.verify(f.auditLog).record(
+                                f.connection, 10L, 7L, 7L,
+                                AuditEventType.ROLE_CHANGED,
+                                "Changed role from LEAD to MEMBER."
+                        );
+
+                        verifyNoInteractions(f.notifications);
+                    } else {
+                        ArgumentCaptor<NotificationRequest> captor =
+                                ArgumentCaptor.forClass(
+                                        NotificationRequest.class
+                                );
+
+                        order.verify(f.membershipDao)
+                                .delete(f.connection, 100L);
+
+                        order.verify(f.auditLog).record(
+                                f.connection, 10L, 7L, 7L,
+                                AuditEventType.MEMBER_LEFT,
+                                "Alex left team 10."
+                        );
+
+                        order.verify(f.notifications).notify(
+                                eq(f.connection), captor.capture()
+                        );
+
+                        assertNotification(
+                                captor.getValue(),
+                                List.of(8L),
+                                NotificationType.MEMBER_LEFT,
+                                "Alex left team 10."
+                        );
+                    }
+
+                    verifyNoMoreInteractions(
+                            f.membershipDao, f.auditLog, f.notifications
+                    );
+                }
+
+                if (action == MembershipAction.CHANGE_ROLE) {
+                    verify(f.permissions).require(
+                            f.ctx, Permission.MANAGE_MEMBERS, 10L
+                    );
+                } else {
+                    verifyNoInteractions(f.permissions);
+                }
+            }
+        }
+    }
 
     @Test
     void unit1_promoteMemberToLead() throws Exception {
-        MembershipFixture fixture = new MembershipFixture();
+        MembershipFixture f = new MembershipFixture();
 
-        Membership actor = new Membership(
-                100L, 10L, 7L, "Team Lead",
-                TeamRole.LEAD, CREATED_AT, 1
+        Membership actor = membership(
+                100L, 7L, "Team Lead", TeamRole.LEAD, 1
+        );
+        Membership target = membership(
+                101L, 8L, "Alex", TeamRole.MEMBER, 3
         );
 
-        Membership target = new Membership(
-                101L, 10L, 8L, "Alex",
-                TeamRole.MEMBER, CREATED_AT, 3
-        );
+        when(f.membershipDao.findLeadsForUpdate(f.connection, 10L))
+                .thenReturn(List.of(actor));
+        when(f.membershipDao.findForUpdate(f.connection, 10L, 8L))
+                .thenReturn(Optional.of(target));
 
-        when(fixture.membershipDao.findLeadsForUpdate(
-                fixture.connection, 10L
-        )).thenReturn(List.of(actor));
-
-        when(fixture.membershipDao.findForUpdate(
-                fixture.connection, 10L, 8L
-        )).thenReturn(Optional.of(target));
-
-        fixture.service.updateTeamMembership(
-                fixture.ctx, 10L, 8L,
+        f.service.updateTeamMembership(
+                f.ctx, 10L, 8L,
                 MembershipAction.CHANGE_ROLE, TeamRole.LEAD, 3
         );
 
-        verify(fixture.permissions).require(
-                fixture.ctx, Permission.MANAGE_MEMBERS, 10L
+        verify(f.permissions).require(
+                f.ctx, Permission.MANAGE_MEMBERS, 10L
         );
 
-        var order = inOrder(fixture.membershipDao, fixture.auditLog);
-
-        order.verify(fixture.membershipDao)
-                .findLeadsForUpdate(fixture.connection, 10L);
-
-        order.verify(fixture.membershipDao)
-                .findForUpdate(fixture.connection, 10L, 8L);
-
-        order.verify(fixture.membershipDao)
-                .updateRole(fixture.connection, 101L, TeamRole.LEAD, 4);
-
-        order.verify(fixture.auditLog).record(
-                fixture.connection, 10L, 7L, 8L,
+        var order = inOrder(f.membershipDao, f.auditLog);
+        order.verify(f.membershipDao)
+                .findLeadsForUpdate(f.connection, 10L);
+        order.verify(f.membershipDao)
+                .findForUpdate(f.connection, 10L, 8L);
+        order.verify(f.membershipDao)
+                .updateRole(f.connection, 101L, TeamRole.LEAD, 4);
+        order.verify(f.auditLog).record(
+                f.connection, 10L, 7L, 8L,
                 AuditEventType.ROLE_CHANGED,
                 "Changed role from MEMBER to LEAD."
         );
 
-        verifyNoMoreInteractions(fixture.membershipDao, fixture.auditLog);
-        verifyNoInteractions(fixture.notifications);
+        verifyNoMoreInteractions(f.membershipDao, f.auditLog);
+        verifyNoInteractions(f.notifications);
     }
 
     @Test
     void unit2_roleChangeWithStaleVersionReturns409() throws Exception {
-        MembershipFixture fixture = new MembershipFixture();
+        MembershipFixture f = new MembershipFixture();
 
-        Membership actor = new Membership(
-                100L, 10L, 7L, "Team Lead",
-                TeamRole.LEAD, CREATED_AT, 1
+        Membership actor = membership(
+                100L, 7L, "Team Lead", TeamRole.LEAD, 1
+        );
+        Membership current = membership(
+                101L, 8L, "Alex", TeamRole.MEMBER, 4
         );
 
-        Membership current = new Membership(
-                101L, 10L, 8L, "Alex",
-                TeamRole.MEMBER, CREATED_AT, 4
-        );
-
-        when(fixture.membershipDao.findLeadsForUpdate(
-                fixture.connection, 10L
-        )).thenReturn(List.of(actor));
-
-        when(fixture.membershipDao.findForUpdate(
-                fixture.connection, 10L, 8L
-        )).thenReturn(Optional.of(current));
+        when(f.membershipDao.findLeadsForUpdate(f.connection, 10L))
+                .thenReturn(List.of(actor));
+        when(f.membershipDao.findForUpdate(f.connection, 10L, 8L))
+                .thenReturn(Optional.of(current));
 
         ApiException error = assertThrows(
                 ApiException.class,
-                () -> fixture.service.updateTeamMembership(
-                        fixture.ctx, 10L, 8L,
+                () -> f.service.updateTeamMembership(
+                        f.ctx, 10L, 8L,
                         MembershipAction.CHANGE_ROLE, TeamRole.LEAD, 3
                 )
         );
 
-        assertAll(
-                () -> assertEquals(409, error.httpStatus()),
-                () -> assertEquals(
-                        ErrorCode.VERSION_CONFLICT, error.code()
-                ),
-                () -> assertEquals(current, error.current())
+        assertApiError(error, 409, ErrorCode.VERSION_CONFLICT);
+        assertEquals(current, error.current());
+
+        verify(f.permissions).require(
+                f.ctx, Permission.MANAGE_MEMBERS, 10L
         );
+        verifyMembershipReads(f, 8L);
 
-        verify(fixture.permissions).require(
-                fixture.ctx, Permission.MANAGE_MEMBERS, 10L
-        );
-
-        var order = inOrder(fixture.membershipDao);
-
-        order.verify(fixture.membershipDao)
-                .findLeadsForUpdate(fixture.connection, 10L);
-
-        order.verify(fixture.membershipDao)
-                .findForUpdate(fixture.connection, 10L, 8L);
-
-        verifyNoMoreInteractions(fixture.membershipDao);
-        verifyNoInteractions(fixture.auditLog, fixture.notifications);
+        verifyNoMoreInteractions(f.membershipDao);
+        verifyNoInteractions(f.auditLog, f.notifications);
     }
 
     @Test
     void unit3_removingOnlyLeadReturns409() throws Exception {
-        MembershipFixture fixture = new MembershipFixture();
+        MembershipFixture f = new MembershipFixture();
 
-        Membership onlyLead = new Membership(
-                100L, 10L, 7L, "Only Lead",
-                TeamRole.LEAD, CREATED_AT, 3
+        Membership onlyLead = membership(
+                100L, 7L, "Only Lead", TeamRole.LEAD, 3
         );
 
-        when(fixture.membershipDao.findLeadsForUpdate(
-                fixture.connection, 10L
-        )).thenReturn(List.of(onlyLead));
-
-        when(fixture.membershipDao.findForUpdate(
-                fixture.connection, 10L, 7L
-        )).thenReturn(Optional.of(onlyLead));
+        when(f.membershipDao.findLeadsForUpdate(f.connection, 10L))
+                .thenReturn(List.of(onlyLead));
+        when(f.membershipDao.findForUpdate(f.connection, 10L, 7L))
+                .thenReturn(Optional.of(onlyLead));
 
         ApiException error = assertThrows(
                 ApiException.class,
-                () -> fixture.service.updateTeamMembership(
-                        fixture.ctx, 10L, 7L,
+                () -> f.service.updateTeamMembership(
+                        f.ctx, 10L, 7L,
                         MembershipAction.REMOVE, null, null
                 )
         );
 
-        assertAll(
-                () -> assertEquals(409, error.httpStatus()),
-                () -> assertEquals(
-                        ErrorCode.INVALID_STATE, error.code()
-                )
+        assertApiError(error, 409, ErrorCode.INVALID_STATE);
+
+        verify(f.permissions).require(
+                f.ctx, Permission.MANAGE_MEMBERS, 10L
         );
+        verifyMembershipReads(f, 7L);
 
-        verify(fixture.permissions).require(
-                fixture.ctx, Permission.MANAGE_MEMBERS, 10L
-        );
-
-        var order = inOrder(fixture.membershipDao);
-
-        order.verify(fixture.membershipDao)
-                .findLeadsForUpdate(fixture.connection, 10L);
-
-        order.verify(fixture.membershipDao)
-                .findForUpdate(fixture.connection, 10L, 7L);
-
-        verifyNoMoreInteractions(fixture.membershipDao);
-        verifyNoInteractions(fixture.auditLog, fixture.notifications);
+        verifyNoMoreInteractions(f.membershipDao);
+        verifyNoInteractions(f.auditLog, f.notifications);
     }
 
     @Test
     void unit4_memberLeavesTeam() throws Exception {
-        MembershipFixture fixture = new MembershipFixture();
+        MembershipFixture f = new MembershipFixture();
 
-        Membership departingMember = new Membership(
-                101L, 10L, 7L, "Alex",
-                TeamRole.MEMBER, CREATED_AT, 3
+        Membership departing = membership(
+                101L, 7L, "Alex", TeamRole.MEMBER, 3
+        );
+        Membership firstLead = membership(
+                102L, 8L, "Jordan", TeamRole.LEAD, 1
+        );
+        Membership secondLead = membership(
+                103L, 9L, "Sam", TeamRole.LEAD, 1
         );
 
-        Membership firstLead = new Membership(
-                102L, 10L, 8L, "Jordan",
-                TeamRole.LEAD, CREATED_AT, 1
-        );
+        when(f.membershipDao.findLeadsForUpdate(f.connection, 10L))
+                .thenReturn(List.of(firstLead, secondLead));
+        when(f.membershipDao.findForUpdate(f.connection, 10L, 7L))
+                .thenReturn(Optional.of(departing));
 
-        Membership secondLead = new Membership(
-                103L, 10L, 9L, "Sam",
-                TeamRole.LEAD, CREATED_AT, 1
-        );
-
-        when(fixture.membershipDao.findLeadsForUpdate(
-                fixture.connection, 10L
-        )).thenReturn(List.of(firstLead, secondLead));
-
-        when(fixture.membershipDao.findForUpdate(
-                fixture.connection, 10L, 7L
-        )).thenReturn(Optional.of(departingMember));
-
-        fixture.service.updateTeamMembership(
-                fixture.ctx, 10L, 7L,
+        f.service.updateTeamMembership(
+                f.ctx, 10L, 7L,
                 MembershipAction.LEAVE, null, null
         );
 
@@ -242,74 +312,50 @@ class TeamsTestPlan {
                 ArgumentCaptor.forClass(NotificationRequest.class);
 
         var order = inOrder(
-                fixture.membershipDao,
-                fixture.auditLog,
-                fixture.notifications
+                f.membershipDao, f.auditLog, f.notifications
         );
-
-        order.verify(fixture.membershipDao)
-                .findLeadsForUpdate(fixture.connection, 10L);
-
-        order.verify(fixture.membershipDao)
-                .findForUpdate(fixture.connection, 10L, 7L);
-
-        order.verify(fixture.membershipDao)
-                .delete(fixture.connection, 101L);
-
-        order.verify(fixture.auditLog).record(
-                fixture.connection, 10L, 7L, 7L,
+        order.verify(f.membershipDao)
+                .findLeadsForUpdate(f.connection, 10L);
+        order.verify(f.membershipDao)
+                .findForUpdate(f.connection, 10L, 7L);
+        order.verify(f.membershipDao)
+                .delete(f.connection, 101L);
+        order.verify(f.auditLog).record(
+                f.connection, 10L, 7L, 7L,
                 AuditEventType.MEMBER_LEFT,
                 "Alex left team 10."
         );
+        order.verify(f.notifications)
+                .notify(eq(f.connection), captor.capture());
 
-        order.verify(fixture.notifications).notify(
-                eq(fixture.connection), captor.capture()
+        assertNotification(
+                captor.getValue(),
+                List.of(8L, 9L),
+                NotificationType.MEMBER_LEFT,
+                "Alex left team 10."
         );
 
-        NotificationRequest notification = captor.getValue();
-
-        assertAll(
-                () -> assertEquals(
-                        List.of(8L, 9L), notification.recipientUserIds()
-                ),
-                () -> assertEquals(
-                        NotificationType.MEMBER_LEFT, notification.type()
-                ),
-                () -> assertNull(notification.projectId()),
-                () -> assertNull(notification.taskId()),
-                () -> assertEquals(
-                        "Alex left team 10.", notification.message()
-                ),
-                () -> assertTrue(notification.alsoEmail())
-        );
-
-        verifyNoInteractions(fixture.permissions);
+        verifyNoInteractions(f.permissions);
         verifyNoMoreInteractions(
-                fixture.membershipDao,
-                fixture.auditLog,
-                fixture.notifications
+                f.membershipDao, f.auditLog, f.notifications
         );
     }
 
     @Test
     void unit5_invalidRemoveRequests() throws Exception {
-        // An ordinary member cannot remove another member.
+        // Permission service denies removal.
         MembershipFixture unauthorized = new MembershipFixture();
 
-        Membership lead = new Membership(
-                102L, 10L, 9L, "Team Lead",
-                TeamRole.LEAD, CREATED_AT, 1
+        Membership lead = membership(
+                102L, 9L, "Team Lead", TeamRole.LEAD, 1
         );
-
-        Membership target = new Membership(
-                101L, 10L, 8L, "Alex",
-                TeamRole.MEMBER, CREATED_AT, 1
+        Membership target = membership(
+                101L, 8L, "Alex", TeamRole.MEMBER, 1
         );
 
         when(unauthorized.membershipDao.findLeadsForUpdate(
                 unauthorized.connection, 10L
         )).thenReturn(List.of(lead));
-
         when(unauthorized.membershipDao.findForUpdate(
                 unauthorized.connection, 10L, 8L
         )).thenReturn(Optional.of(target));
@@ -330,38 +376,28 @@ class TeamsTestPlan {
                 )
         );
 
-        assertAll(
-                () -> assertEquals(403, forbidden.httpStatus()),
-                () -> assertEquals(ErrorCode.FORBIDDEN, forbidden.code())
-        );
+        assertApiError(forbidden, 403, ErrorCode.FORBIDDEN);
 
         verify(unauthorized.permissions).require(
                 unauthorized.ctx, Permission.MANAGE_MEMBERS, 10L
         );
-
-        verify(unauthorized.membershipDao)
-                .findLeadsForUpdate(unauthorized.connection, 10L);
-
-        verify(unauthorized.membershipDao)
-                .findForUpdate(unauthorized.connection, 10L, 8L);
+        verifyMembershipReads(unauthorized, 8L);
 
         verifyNoMoreInteractions(unauthorized.membershipDao);
         verifyNoInteractions(
                 unauthorized.auditLog, unauthorized.notifications
         );
 
-        // A nonexistent target produces 404.
+        // Target membership does not exist.
         MembershipFixture missing = new MembershipFixture();
 
-        Membership actorLead = new Membership(
-                100L, 10L, 7L, "Team Lead",
-                TeamRole.LEAD, CREATED_AT, 1
+        Membership actorLead = membership(
+                100L, 7L, "Team Lead", TeamRole.LEAD, 1
         );
 
         when(missing.membershipDao.findLeadsForUpdate(
                 missing.connection, 10L
         )).thenReturn(List.of(actorLead));
-
         when(missing.membershipDao.findForUpdate(
                 missing.connection, 10L, 999L
         )).thenReturn(Optional.empty());
@@ -374,44 +410,31 @@ class TeamsTestPlan {
                 )
         );
 
-        assertAll(
-                () -> assertEquals(404, notFound.httpStatus()),
-                () -> assertEquals(ErrorCode.NOT_FOUND, notFound.code())
-        );
-
-        verify(missing.membershipDao)
-                .findLeadsForUpdate(missing.connection, 10L);
-
-        verify(missing.membershipDao)
-                .findForUpdate(missing.connection, 10L, 999L);
+        assertApiError(notFound, 404, ErrorCode.NOT_FOUND);
+        verifyMembershipReads(missing, 999L);
 
         verifyNoMoreInteractions(missing.membershipDao);
         verifyNoInteractions(missing.auditLog, missing.notifications);
 
-        // User 7 cannot use LEAVE for user 8.
-        MembershipFixture wrongLeaveTarget = new MembershipFixture();
+        // User 7 cannot leave on behalf of user 8.
+        MembershipFixture wrongTarget = new MembershipFixture();
 
         ApiException invalidLeave = assertThrows(
                 ApiException.class,
-                () -> wrongLeaveTarget.service.updateTeamMembership(
-                        wrongLeaveTarget.ctx, 10L, 8L,
+                () -> wrongTarget.service.updateTeamMembership(
+                        wrongTarget.ctx, 10L, 8L,
                         MembershipAction.LEAVE, null, null
                 )
         );
 
-        assertAll(
-                () -> assertEquals(403, invalidLeave.httpStatus()),
-                () -> assertEquals(
-                        ErrorCode.FORBIDDEN, invalidLeave.code()
-                )
-        );
+        assertApiError(invalidLeave, 403, ErrorCode.FORBIDDEN);
 
         verifyNoInteractions(
-                wrongLeaveTarget.db,
-                wrongLeaveTarget.membershipDao,
-                wrongLeaveTarget.auditLog,
-                wrongLeaveTarget.notifications,
-                wrongLeaveTarget.permissions
+                wrongTarget.db,
+                wrongTarget.membershipDao,
+                wrongTarget.auditLog,
+                wrongTarget.notifications,
+                wrongTarget.permissions
         );
     }
 
@@ -428,152 +451,102 @@ class TeamsTestPlan {
         };
 
         for (String name : invalidNames) {
-            TeamFixture createFixture = new TeamFixture();
+            TeamFixture create = new TeamFixture();
 
             ApiException createError = assertThrows(
                     ApiException.class,
-                    () -> createFixture.service.createTeam(
-                            createFixture.ctx,
-                            new CreateTeamRequest(name)
+                    () -> create.service.createTeam(
+                            create.ctx, new CreateTeamRequest(name)
                     ),
                     "Creation should reject name: " + name
             );
 
-            assertEquals(400, createError.httpStatus());
-            assertNotNull(createError.fields());
-            assertTrue(createError.fields().containsKey("name"));
+            assertFieldError(createError, "name");
+            verifyNoInteractions(create.teamDao, create.membershipDao);
 
-            verifyNoInteractions(
-                    createFixture.teamDao, createFixture.membershipDao
-            );
-
-            TeamFixture renameFixture = new TeamFixture();
-
+            TeamFixture rename = new TeamFixture();
             Team existing = new Team(
                     10L, "Original Team", 7L, CREATED_AT, 3
             );
 
-            when(renameFixture.teamDao.findById(
-                    renameFixture.connection, 10L
-            )).thenReturn(Optional.of(existing));
+            when(rename.teamDao.findById(rename.connection, 10L))
+                    .thenReturn(Optional.of(existing));
 
             ApiException renameError = assertThrows(
                     ApiException.class,
-                    () -> renameFixture.service.renameTeam(
-                            renameFixture.ctx,
-                            10L,
+                    () -> rename.service.renameTeam(
+                            rename.ctx, 10L,
                             new RenameTeamRequest(name, 3)
                     ),
                     "Rename should reject name: " + name
             );
 
-            assertEquals(400, renameError.httpStatus());
-            assertNotNull(renameError.fields());
-            assertTrue(renameError.fields().containsKey("name"));
+            assertFieldError(renameError, "name");
 
-            verify(renameFixture.teamDao)
-                    .findById(renameFixture.connection, 10L);
-
-            verifyNoMoreInteractions(renameFixture.teamDao);
-            verifyNoInteractions(renameFixture.membershipDao);
+            verify(rename.teamDao).findById(rename.connection, 10L);
+            verifyNoMoreInteractions(rename.teamDao);
+            verifyNoInteractions(rename.membershipDao);
         }
     }
 
     @Test
     void unit7_teamNameLimits_acceptsValidCreateNames() throws Exception {
-        String[][] cases = {
-                {"A", "A"},
-                {"A".repeat(60), "A".repeat(60)},
-                {"  Compass Team  ", "Compass Team"},
-                {"  " + "A".repeat(60) + "  ", "A".repeat(60)},
-                {
-                        "\uD83D\uDE00".repeat(60),
-                        "\uD83D\uDE00".repeat(60)
-                }
-        };
+        for (String[] testCase : validTeamNames()) {
+            String submitted = testCase[0];
+            String expected = testCase[1];
+            TeamFixture f = new TeamFixture();
 
-        for (String[] testCase : cases) {
-            String submittedName = testCase[0];
-            String expectedName = testCase[1];
-            TeamFixture fixture = new TeamFixture();
-
-            Team savedTeam = new Team(
-                    10L, expectedName, 7L, CREATED_AT, 1
+            Team saved = new Team(
+                    10L, expected, 7L, CREATED_AT, 1
             );
 
-            when(fixture.teamDao.insert(
-                    fixture.connection, expectedName, 7L
-            )).thenReturn(10L);
+            when(f.teamDao.insert(f.connection, expected, 7L))
+                    .thenReturn(10L);
+            when(f.teamDao.findById(f.connection, 10L))
+                    .thenReturn(Optional.of(saved));
 
-            when(fixture.teamDao.findById(
-                    fixture.connection, 10L
-            )).thenReturn(Optional.of(savedTeam));
-
-            TeamWithRole result = fixture.service.createTeam(
-                    fixture.ctx,
-                    new CreateTeamRequest(submittedName)
+            TeamWithRole result = f.service.createTeam(
+                    f.ctx, new CreateTeamRequest(submitted)
             );
 
-            assertEquals(savedTeam, result.team());
+            assertEquals(saved, result.team());
             assertEquals(TeamRole.LEAD, result.myRole());
 
-            verify(fixture.teamDao)
-                    .insert(fixture.connection, expectedName, 7L);
-
-            verify(fixture.membershipDao).insert(
-                    fixture.connection, 10L, 7L, TeamRole.LEAD
+            verify(f.teamDao).insert(f.connection, expected, 7L);
+            verify(f.membershipDao).insert(
+                    f.connection, 10L, 7L, TeamRole.LEAD
             );
         }
     }
 
     @Test
     void unit7_teamNameLimits_acceptsValidRenameNames() throws Exception {
-        String[][] cases = {
-                {"A", "A"},
-                {"A".repeat(60), "A".repeat(60)},
-                {"  Compass Team  ", "Compass Team"},
-                {"  " + "A".repeat(60) + "  ", "A".repeat(60)},
-                {
-                        "\uD83D\uDE00".repeat(60),
-                        "\uD83D\uDE00".repeat(60)
-                }
-        };
-
-        for (String[] testCase : cases) {
-            String submittedName = testCase[0];
-            String expectedName = testCase[1];
-            TeamFixture fixture = new TeamFixture();
+        for (String[] testCase : validTeamNames()) {
+            String submitted = testCase[0];
+            String expected = testCase[1];
+            TeamFixture f = new TeamFixture();
 
             Team existing = new Team(
                     10L, "Original Team", 7L, CREATED_AT, 3
             );
-
             Team renamed = new Team(
-                    10L, expectedName, 7L, CREATED_AT, 4
+                    10L, expected, 7L, CREATED_AT, 4
             );
 
-            when(fixture.teamDao.findById(
-                    fixture.connection, 10L
-            )).thenReturn(
-                    Optional.of(existing), Optional.of(renamed)
-            );
+            when(f.teamDao.findById(f.connection, 10L))
+                    .thenReturn(
+                            Optional.of(existing), Optional.of(renamed)
+                    );
+            when(f.teamDao.rename(f.connection, 10L, expected, 3))
+                    .thenReturn(true);
 
-            when(fixture.teamDao.rename(
-                    fixture.connection, 10L, expectedName, 3
-            )).thenReturn(true);
-
-            Team result = fixture.service.renameTeam(
-                    fixture.ctx,
-                    10L,
-                    new RenameTeamRequest(submittedName, 3)
+            Team result = f.service.renameTeam(
+                    f.ctx, 10L, new RenameTeamRequest(submitted, 3)
             );
 
             assertEquals(renamed, result);
-
-            verify(fixture.teamDao)
-                    .rename(fixture.connection, 10L, expectedName, 3);
-
-            verifyNoInteractions(fixture.membershipDao);
+            verify(f.teamDao).rename(f.connection, 10L, expected, 3);
+            verifyNoInteractions(f.membershipDao);
         }
     }
 
@@ -594,75 +567,54 @@ class TeamsTestPlan {
         assertAll(
                 () -> assertFalse(
                         invitation.isExpired(expiresAt.minusNanos(1)),
-                        "Invitation must not expire before its expiration time."
+                        "Invitation must not expire before expiration."
                 ),
                 () -> assertFalse(
                         invitation.isExpired(expiresAt),
-                        "Invitation must remain valid exactly at expiration."
+                        "Invitation remains valid exactly at expiration."
                 ),
                 () -> assertTrue(
                         invitation.isExpired(expiresAt.plusNanos(1)),
-                        "Invitation must expire strictly after expiration."
+                        "Invitation expires strictly after expiration."
                 )
         );
     }
 
     @Test
     void unit10_acceptInvitationAsLead() throws Exception {
-        // Arrange: user 7 is invited as a lead and is not yet a member.
-        InvitationFixture fixture = new InvitationFixture();
+        InvitationFixture f = new InvitationFixture();
 
-        Membership existingLead = new Membership(
-                100L, 10L, 8L, "Jordan",
-                TeamRole.LEAD, CREATED_AT, 1
+        Membership existingLead = membership(
+                100L, 8L, "Jordan", TeamRole.LEAD, 1
         );
 
         Invitation invitation = new Invitation(
-                200L,
-                10L,
-                "Compass Team",
-                "Alex@usc.edu",
-                TeamRole.LEAD,
-                InvitationStatus.PENDING,
-                8L,
-                CREATED_AT,
+                200L, 10L, "Compass Team", "Alex@usc.edu",
+                TeamRole.LEAD, InvitationStatus.PENDING,
+                8L, CREATED_AT,
                 Instant.parse("2026-11-08T12:00:00Z"),
                 null
         );
 
-        Membership createdMembership = new Membership(
+        Membership created = new Membership(
                 101L, 10L, 7L, "Alex",
                 TeamRole.LEAD, NOW, 1
         );
 
-        when(fixture.membershipDao.findLeadsForUpdate(
-                fixture.connection, 10L
-        )).thenReturn(List.of(existingLead));
-
-        when(fixture.invitationDao.findForUpdate(
-                fixture.connection, 200L
-        )).thenReturn(Optional.of(invitation));
-
-        // First lookup: not a member. Second lookup: inserted membership.
-        when(fixture.membershipDao.find(
-                fixture.connection, 10L, 7L
-        )).thenReturn(
-                Optional.empty(),
-                Optional.of(createdMembership)
-        );
-
-        when(fixture.membershipDao.insert(
-                fixture.connection, 10L, 7L, TeamRole.LEAD
+        when(f.membershipDao.findLeadsForUpdate(f.connection, 10L))
+                .thenReturn(List.of(existingLead));
+        when(f.invitationDao.findForUpdate(f.connection, 200L))
+                .thenReturn(Optional.of(invitation));
+        when(f.membershipDao.find(f.connection, 10L, 7L))
+                .thenReturn(Optional.empty(), Optional.of(created));
+        when(f.membershipDao.insert(
+                f.connection, 10L, 7L, TeamRole.LEAD
         )).thenReturn(101L);
 
-        // Act
-        Membership result = fixture.service.accept(
-                fixture.ctx, 10L, 200L
-        );
+        Membership result = f.service.accept(f.ctx, 10L, 200L);
 
-        // Assert
         assertAll(
-                () -> assertEquals(createdMembership, result),
+                () -> assertEquals(created, result),
                 () -> assertEquals(TeamRole.LEAD, result.role()),
                 () -> assertEquals(7L, result.userId()),
                 () -> assertEquals(10L, result.teamId())
@@ -672,77 +624,275 @@ class TeamsTestPlan {
                 ArgumentCaptor.forClass(NotificationRequest.class);
 
         var order = inOrder(
-                fixture.membershipDao,
-                fixture.invitationDao,
-                fixture.notifications
+                f.membershipDao, f.invitationDao, f.notifications
+        );
+        order.verify(f.membershipDao)
+                .findLeadsForUpdate(f.connection, 10L);
+        order.verify(f.invitationDao)
+                .findForUpdate(f.connection, 200L);
+        order.verify(f.membershipDao)
+                .find(f.connection, 10L, 7L);
+        order.verify(f.membershipDao)
+                .insert(f.connection, 10L, 7L, TeamRole.LEAD);
+        order.verify(f.invitationDao).setStatus(
+                f.connection, 200L, InvitationStatus.ACCEPTED, NOW
+        );
+        order.verify(f.notifications)
+                .notify(eq(f.connection), captor.capture());
+        order.verify(f.membershipDao)
+                .find(f.connection, 10L, 7L);
+
+        assertNotification(
+                captor.getValue(),
+                List.of(8L),
+                NotificationType.MEMBER_JOINED,
+                "Alex joined Compass Team."
         );
 
-        order.verify(fixture.membershipDao)
-                .findLeadsForUpdate(fixture.connection, 10L);
-
-        order.verify(fixture.invitationDao)
-                .findForUpdate(fixture.connection, 200L);
-
-        order.verify(fixture.membershipDao)
-                .find(fixture.connection, 10L, 7L);
-
-        order.verify(fixture.membershipDao)
-                .insert(fixture.connection, 10L, 7L, TeamRole.LEAD);
-
-        order.verify(fixture.invitationDao).setStatus(
-                fixture.connection,
-                200L,
-                InvitationStatus.ACCEPTED,
-                NOW
-        );
-
-        order.verify(fixture.notifications).notify(
-                eq(fixture.connection), captor.capture()
-        );
-
-        order.verify(fixture.membershipDao)
-                .find(fixture.connection, 10L, 7L);
-
-        NotificationRequest notification = captor.getValue();
-
-        assertAll(
-                () -> assertEquals(
-                        List.of(8L), notification.recipientUserIds()
-                ),
-                () -> assertEquals(
-                        NotificationType.MEMBER_JOINED, notification.type()
-                ),
-                () -> assertNull(notification.projectId()),
-                () -> assertNull(notification.taskId()),
-                () -> assertEquals(
-                        "Alex joined Compass Team.", notification.message()
-                ),
-                () -> assertTrue(notification.alsoEmail())
-        );
-
-        verify(fixture.db).inTransaction(any());
-
+        verify(f.db).inTransaction(any());
         verifyNoMoreInteractions(
-                fixture.membershipDao,
-                fixture.invitationDao,
-                fixture.notifications
+                f.membershipDao, f.invitationDao, f.notifications
         );
-
-        // Acceptance does not require an existing team role or
-        // directly enqueue another invitation email.
-        verifyNoInteractions(
-                fixture.permissions,
-                fixture.emailQueue
-        );
+        verifyNoInteractions(f.permissions, f.emailQueue, f.teamDao);
     }
 
-    @Disabled("Not implemented yet")
     @Test
-    void unit11_closedInvitationsCannotBeAccepted() {}
+    void unit11_closedInvitationsCannotBeAccepted() throws Exception {
+        InvitationStatus[] statuses = {
+                InvitationStatus.ACCEPTED,
+                InvitationStatus.DECLINED,
+                InvitationStatus.REVOKED,
+                InvitationStatus.EXPIRED,
+                InvitationStatus.PENDING
+        };
 
-    @Disabled("Not implemented yet")
+        for (InvitationStatus status : statuses) {
+            InvitationFixture f = new InvitationFixture();
+
+            Membership lead = membership(
+                    100L, 8L, "Jordan", TeamRole.LEAD, 1
+            );
+
+            Instant expiresAt = status == InvitationStatus.PENDING
+                    ? NOW.minusNanos(1)
+                    : NOW.plusSeconds(3600);
+
+            Instant respondedAt =
+                    status == InvitationStatus.ACCEPTED
+                            || status == InvitationStatus.DECLINED
+                            || status == InvitationStatus.REVOKED
+                            ? NOW.minusSeconds(60)
+                            : null;
+
+            Invitation invitation = new Invitation(
+                    200L, 10L, "Compass Team", "alex@usc.edu",
+                    TeamRole.LEAD, status, 8L,
+                    CREATED_AT, expiresAt, respondedAt
+            );
+
+            when(f.membershipDao.findLeadsForUpdate(f.connection, 10L))
+                    .thenReturn(List.of(lead));
+            when(f.invitationDao.findForUpdate(f.connection, 200L))
+                    .thenReturn(Optional.of(invitation));
+
+            ApiException error = assertThrows(
+                    ApiException.class,
+                    () -> f.service.accept(f.ctx, 10L, 200L),
+                    "Acceptance must reject status " + status
+            );
+
+            assertApiError(error, 409, ErrorCode.INVALID_STATE);
+
+            var order = inOrder(f.membershipDao, f.invitationDao);
+            order.verify(f.membershipDao)
+                    .findLeadsForUpdate(f.connection, 10L);
+            order.verify(f.invitationDao)
+                    .findForUpdate(f.connection, 200L);
+
+            verifyNoMoreInteractions(f.membershipDao, f.invitationDao);
+            verifyNoInteractions(
+                    f.notifications, f.emailQueue,
+                    f.permissions, f.teamDao
+            );
+            verify(f.db).inTransaction(any());
+        }
+    }
+
     @Test
-    void unit12_invalidInvitationsRejected() {}
+    void unit12_invalidInvitationsRejected() throws Exception {
+        // Invalid email input.
+        String[] invalidEmails = {
+                null, "", "   ", "not-an-email",
+                "alex@", "@usc.edu", "alex smith@usc.edu",
+                "a".repeat(247) + "@usc.edu"
+        };
+
+        for (String email : invalidEmails) {
+            InvitationFixture f = new InvitationFixture();
+
+            ApiException error = assertThrows(
+                    ApiException.class,
+                    () -> f.service.invite(
+                            f.ctx, 10L,
+                            new InviteRequest(email, TeamRole.MEMBER)
+                    ),
+                    "Invitation should reject email: " + email
+            );
+
+            assertFieldError(error, "email");
+            verifyNoInvitationWork(f);
+        }
+
+        // Missing role.
+        InvitationFixture missingRole = new InvitationFixture();
+
+        ApiException roleError = assertThrows(
+                ApiException.class,
+                () -> missingRole.service.invite(
+                        missingRole.ctx, 10L,
+                        new InviteRequest("new@usc.edu", null)
+                )
+        );
+
+        assertFieldError(roleError, "role");
+        verifyNoInvitationWork(missingRole);
+
+        // Missing body.
+        InvitationFixture missingBody = new InvitationFixture();
+
+        ApiException bodyError = assertThrows(
+                ApiException.class,
+                () -> missingBody.service.invite(
+                        missingBody.ctx, 10L, null
+                )
+        );
+
+        assertApiError(bodyError, 400, ErrorCode.VALIDATION_FAILED);
+        verifyNoInvitationWork(missingBody);
+
+        Team team = new Team(
+                10L, "Compass Team", 7L, CREATED_AT, 1
+        );
+        Membership lead = membership(
+                100L, 7L, "Alex", TeamRole.LEAD, 1
+        );
+
+        // Email belongs to an existing team member.
+        InvitationFixture member = new InvitationFixture();
+
+        when(member.teamDao.findById(member.connection, 10L))
+                .thenReturn(Optional.of(team));
+        when(member.membershipDao.findLeadsForUpdate(
+                member.connection, 10L
+        )).thenReturn(List.of(lead));
+        when(member.membershipDao.hasMemberWithEmail(
+                member.connection, 10L, "member@usc.edu"
+        )).thenReturn(true);
+
+        ApiException memberError = assertThrows(
+                ApiException.class,
+                () -> member.service.invite(
+                        member.ctx, 10L,
+                        new InviteRequest("member@usc.edu", TeamRole.MEMBER)
+                )
+        );
+
+        assertApiError(memberError, 409, ErrorCode.INVALID_STATE);
+
+        verify(member.teamDao).findById(member.connection, 10L);
+        verify(member.membershipDao)
+                .findLeadsForUpdate(member.connection, 10L);
+        verify(member.membershipDao).hasMemberWithEmail(
+                member.connection, 10L, "member@usc.edu"
+        );
+
+        verifyNoMoreInteractions(member.teamDao, member.membershipDao);
+        verifyNoInteractions(
+                member.invitationDao, member.emailQueue, member.notifications
+        );
+
+        // Unexpired pending invitation already exists.
+        InvitationFixture duplicate = new InvitationFixture();
+
+        Invitation pending = new Invitation(
+                200L, 10L, "Compass Team", "new@usc.edu",
+                TeamRole.MEMBER, InvitationStatus.PENDING,
+                7L, CREATED_AT, NOW.plusSeconds(3600), null
+        );
+
+        when(duplicate.teamDao.findById(duplicate.connection, 10L))
+                .thenReturn(Optional.of(team));
+        when(duplicate.membershipDao.findLeadsForUpdate(
+                duplicate.connection, 10L
+        )).thenReturn(List.of(lead));
+        when(duplicate.membershipDao.hasMemberWithEmail(
+                duplicate.connection, 10L, "new@usc.edu"
+        )).thenReturn(false);
+        when(duplicate.invitationDao.findPendingByEmail(
+                duplicate.connection, "new@usc.edu"
+        )).thenReturn(List.of(pending));
+        when(duplicate.invitationDao.findForUpdate(
+                duplicate.connection, 200L
+        )).thenReturn(Optional.of(pending));
+        when(duplicate.invitationDao.hasPending(
+                duplicate.connection, 10L, "new@usc.edu"
+        )).thenReturn(true);
+
+        ApiException duplicateError = assertThrows(
+                ApiException.class,
+                () -> duplicate.service.invite(
+                        duplicate.ctx, 10L,
+                        new InviteRequest("new@usc.edu", TeamRole.MEMBER)
+                )
+        );
+
+        assertApiError(duplicateError, 409, ErrorCode.INVALID_STATE);
+
+        verify(duplicate.teamDao)
+                .findById(duplicate.connection, 10L);
+        verify(duplicate.membershipDao)
+                .findLeadsForUpdate(duplicate.connection, 10L);
+        verify(duplicate.membershipDao).hasMemberWithEmail(
+                duplicate.connection, 10L, "new@usc.edu"
+        );
+        verify(duplicate.invitationDao)
+                .findPendingByEmail(duplicate.connection, "new@usc.edu");
+        verify(duplicate.invitationDao)
+                .findForUpdate(duplicate.connection, 200L);
+        verify(duplicate.invitationDao)
+                .hasPending(duplicate.connection, 10L, "new@usc.edu");
+
+        verifyNoMoreInteractions(
+                duplicate.teamDao,
+                duplicate.membershipDao,
+                duplicate.invitationDao
+        );
+        verifyNoInteractions(duplicate.emailQueue, duplicate.notifications);
+
+        // Permission service denies invitation creation.
+        InvitationFixture unauthorized = new InvitationFixture();
+
+        doThrow(ApiException.forbidden())
+                .when(unauthorized.permissions)
+                .require(
+                        unauthorized.ctx, Permission.MANAGE_MEMBERS, 10L
+                );
+
+        ApiException forbidden = assertThrows(
+                ApiException.class,
+                () -> unauthorized.service.invite(
+                        unauthorized.ctx, 10L,
+                        new InviteRequest("new@usc.edu", TeamRole.MEMBER)
+                )
+        );
+
+        assertApiError(forbidden, 403, ErrorCode.FORBIDDEN);
+
+        verify(unauthorized.permissions).require(
+                unauthorized.ctx, Permission.MANAGE_MEMBERS, 10L
+        );
+        verifyNoInvitationWork(unauthorized);
+    }
 
     @Disabled("Requires isolated test database")
     @Test
@@ -752,9 +902,96 @@ class TeamsTestPlan {
     @Test
     void reg14_dashboardIsProjectSpecific() {}
 
+    // ---- Shared assertion/data helpers ----
+
+    private static Membership membership(
+            long membershipId,
+            long userId,
+            String name,
+            TeamRole role,
+            int version
+    ) {
+        return new Membership(
+                membershipId, 10L, userId,
+                name, role, CREATED_AT, version
+        );
+    }
+
+    private static void assertApiError(
+            ApiException error,
+            int status,
+            ErrorCode code
+    ) {
+        assertAll(
+                () -> assertEquals(status, error.httpStatus()),
+                () -> assertEquals(code, error.code())
+        );
+    }
+
+    private static void assertFieldError(
+            ApiException error,
+            String field
+    ) {
+        assertApiError(error, 400, ErrorCode.VALIDATION_FAILED);
+        assertNotNull(error.fields());
+        assertTrue(
+                error.fields().containsKey(field),
+                "Expected a validation error for " + field
+        );
+    }
+
+    private static void assertNotification(
+            NotificationRequest notification,
+            List<Long> recipients,
+            NotificationType type,
+            String message
+    ) {
+        assertAll(
+                () -> assertEquals(
+                        recipients, notification.recipientUserIds()
+                ),
+                () -> assertEquals(type, notification.type()),
+                () -> assertNull(notification.projectId()),
+                () -> assertNull(notification.taskId()),
+                () -> assertEquals(message, notification.message()),
+                () -> assertTrue(notification.alsoEmail())
+        );
+    }
+
+    private static void verifyMembershipReads(
+            MembershipFixture f,
+            long targetUserId
+    ) throws Exception {
+        var order = inOrder(f.membershipDao);
+        order.verify(f.membershipDao)
+                .findLeadsForUpdate(f.connection, 10L);
+        order.verify(f.membershipDao)
+                .findForUpdate(f.connection, 10L, targetUserId);
+    }
+
+    private static void verifyNoInvitationWork(InvitationFixture f) {
+        verifyNoInteractions(
+                f.db, f.teamDao, f.invitationDao,
+                f.membershipDao, f.emailQueue, f.notifications
+        );
+    }
+
+    private static String[][] validTeamNames() {
+        return new String[][] {
+                {"A", "A"},
+                {"A".repeat(60), "A".repeat(60)},
+                {"  Compass Team  ", "Compass Team"},
+                {"  " + "A".repeat(60) + "  ", "A".repeat(60)},
+                {
+                        "\uD83D\uDE00".repeat(60),
+                        "\uD83D\uDE00".repeat(60)
+                }
+        };
+    }
+
     /**
-     * Executes service callbacks using mocks.
-     * These fixtures do not test real SQL, commits, rollbacks, or locks.
+     * Fixtures execute callbacks against mocks.
+     * They do not verify actual SQL, commits, rollbacks, or row locks.
      */
     private static class MembershipFixture {
 
