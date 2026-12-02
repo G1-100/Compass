@@ -75,14 +75,14 @@ Backend `guest/` · Frontend `features/guest/` · Tests `GuestTestPlan`
 
 ## Notifications / Emailing — Raegen
 Backend `notifications/` · Frontend `features/notifications/` · Tests `NotificationsTestPlan`
-- [ ] `NotificationService.notify / createNotification` respecting preferences [Stress 5]
-- [ ] List, unread count, mark read, preferences, custom lead notification [Stress 8]
-- [ ] `EmailQueue.enqueue` (insert row) and `EmailTemplates`
+- [x] `NotificationService.notify / createNotification` respecting preferences [Stress 5]
+- [x] List, unread count, mark read, preferences, custom lead notification [Stress 8]
+- [x] `EmailQueue.enqueue` (insert row) and `EmailTemplates`
 - [ ] `EmailSenderJob`: claim with SKIP LOCKED, send, retry up to 3, mark failed [Stress 6]
-- [ ] `SmtpMailer` (Mailpit locally, provider in production)
+- [x] `SmtpMailer` (Mailpit locally, provider in production)
 - [x] Email provider setup, suggested Resend (any SMTP provider works; only the `SMTP_*` env vars change). Give the SMTP values to Ramanjot for Render
-- [ ] DAOs: `NotificationDao`, `EmailQueueDao`
-- [ ] UI: Notification bell with unread badge, Notifications page, Notification settings
+- [x] DAOs: `NotificationDao`, `EmailQueueDao`
+- [x] UI: Notification bell with unread badge, Notifications page, Notification settings
 
 ## Platforms
 

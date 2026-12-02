@@ -21,14 +21,11 @@ must do. You replace bodies; you should rarely need to change a signature.
   | --- | --- | --- |
   | `PermissionService.require / has / requireAssigneeOrLead / requireSystemAdmin` | Gavin | allows everything |
   | `AuthService.authenticate` | Gavin | returns empty (use dev auth meanwhile) |
-  | `NotificationService.notify / createNotification` | Raegen | does nothing |
-  | `EmailQueue.enqueue` | Raegen | logs the email to the Tomcat console |
   | `ActivityService.record` | Adam | does nothing |
   | `AuditLogService.record` | Solomon | does nothing |
   | `WorkloadService.onAssignmentsChanged` | Liv | does nothing |
   | `LateRiskDetector.detectLateRisk` | Liv | returns `UNKNOWN` |
   | `MilestoneService.listForProject` | Siya | returns an empty list |
-  | `EmailTemplates.*` | Raegen | returns a placeholder message |
 
   Write your code as if these were real (call `permissions.require(...)` before every change, call `notify(...)`
   after every change). When the owner finishes, your feature starts enforcing/notifying with no edits.

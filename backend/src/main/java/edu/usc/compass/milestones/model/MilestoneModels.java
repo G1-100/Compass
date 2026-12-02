@@ -29,6 +29,10 @@ public final class MilestoneModels {
     public record LinkedTask(EffortLevel effort, TaskStatus status) {
     }
 
+    /** one milestone_tasks row joined to its task, so a whole project's links load in one query. */
+    public record LinkedTaskRow(long milestoneId, long taskId, EffortLevel effort, TaskStatus status) {
+    }
+
     /** API shape: milestone + computed progress + linked task ids. SHARED with dashboard and guest view. */
     public record MilestoneView(Milestone milestone, MilestoneProgress progress, List<Long> linkedTaskIds) {
     }

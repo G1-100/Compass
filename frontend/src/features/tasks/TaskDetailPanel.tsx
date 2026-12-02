@@ -57,7 +57,11 @@ function toRows(task: Task): AssigneeRow[] {
 }
 
 function describeActivity(entry: ActivityEntry): string {
-  const pretty = (value: string | null) => (value && value in STATUS_LABEL ? STATUS_LABEL[value as TaskStatus] : value);
+  const pretty = (value: string | null) => {
+    if (value && value in STATUS_LABEL) return STATUS_LABEL[value as TaskStatus];
+    if (value && value in EFFORT_LABEL) return EFFORT_LABEL[value as EffortLevel];
+    return value;
+  };
   switch (entry.activityType) {
     case 'TASK_CREATED':
       return 'created the task';
@@ -65,6 +69,23 @@ function describeActivity(entry: ActivityEntry): string {
       return `changed status from ${pretty(entry.oldValue)} to ${pretty(entry.newValue)}`;
     case 'ASSIGNEES_CHANGED':
       return `changed assignees to ${entry.newValue ?? 'nobody'}`;
+    case 'TASK_EDITED': {
+      // Stored as "field: old" / "field: new".
+      const field = entry.oldValue?.split(': ')[0] ?? 'details';
+      const value = (raw: string | null) => pretty(raw?.slice(field.length + 2) ?? null);
+      return `changed the ${field} from “${value(entry.oldValue)}” to “${value(entry.newValue)}”`;
+    }
+    case 'TASK_MOVED_TO_SPRINT':
+    case 'TASK_MOVED_TO_NEXT_SPRINT':
+      return `moved it from ${entry.oldValue} to ${entry.newValue}`;
+    case 'TASK_RETURNED_TO_BACKLOG':
+      return `moved it from ${entry.oldValue} back to the backlog`;
+    case 'SUGGESTION_SUBMITTED':
+      return 'suggested this task';
+    case 'SUGGESTION_APPROVED':
+      return 'approved the suggestion';
+    case 'SUGGESTION_REJECTED':
+      return 'rejected the suggestion';
     default: {
       const verb = entry.activityType.toLowerCase().replace(/_/g, ' ');
       if (entry.oldValue && entry.newValue) return `${verb}: ${entry.oldValue} → ${entry.newValue}`;
@@ -201,8 +222,10 @@ export function TaskDetailPanel({
     if (!title) return;
     const body = {
       title,
-      description: draft.description.trim() || undefined,
+      // '' clears the description; clearDueDate removes a date (a missing field means "unchanged").
+      description: draft.description.trim(),
       dueDate: draft.dueDate || undefined,
+      clearDueDate: !draft.dueDate && task.dueDate !== null ? true : undefined,
       effort: draft.effort,
       ...(draft.sprintId ? { sprintId: Number(draft.sprintId) } : { moveToBacklog: true }),
       version: task.version,

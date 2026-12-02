@@ -1,5 +1,7 @@
 package edu.usc.compass.notifications.model;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
@@ -25,7 +27,8 @@ public final class NotificationModels {
     }
 
     /** earlyNotifTime null = default 24 hours before a check-in. */
-    public record NotificationPreference(long userId, boolean emailEnabled, boolean inAppEnabled, Duration earlyNotifTime) {
+    public record NotificationPreference(long userId, boolean emailEnabled, boolean inAppEnabled,
+                                         @JsonFormat(shape = JsonFormat.Shape.STRING) Duration earlyNotifTime) {
     }
 
     /**

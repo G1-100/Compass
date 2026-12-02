@@ -1,7 +1,7 @@
 // Task board, task detail, and my tasks. Owner: Adam.
 import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
-import { tasksApi, type TaskInput } from '../../api/tasks';
+import { fetchAllPages, MAX_PAGE_SIZE, tasksApi, type TaskInput } from '../../api/tasks';
 import type { EffortLevel, Sprint, Task, TaskStatus } from '../../api/types';
 import { EFFORT_POINTS } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
@@ -132,7 +132,11 @@ export function TaskBoardPage() {
   const [params, setParams] = useSearchParams();
 
   const collection = useTaskCollection(
-    () => tasksApi.list(projectId, { pageSize: 500 }).then((page) => page.items),
+    () =>
+      Promise.all([
+        fetchAllPages((page) => tasksApi.list(projectId, { page, pageSize: MAX_PAGE_SIZE })),
+        fetchAllPages((page) => tasksApi.listSuggestions(projectId, page)),
+      ]).then(([board, pending]) => [...board, ...pending]),
     () => PREVIEW_TASKS.map((t) => ({ ...t, projectId })),
     [projectId],
   );
@@ -753,7 +757,7 @@ export function MyTasksPage({ openTaskId = null }: { openTaskId?: number | null 
   const [extraPreview, setExtraPreview] = useState(false);
 
   const collection = useTaskCollection(
-    () => tasksApi.listMine({ pageSize: 500 }).then((page) => page.items),
+    () => fetchAllPages((page) => tasksApi.listMine({ page, pageSize: MAX_PAGE_SIZE })),
     () => PREVIEW_TASKS.filter((t) => isApproved(t) && t.assignees.some((a) => a.userId === (me.userId || PREVIEW_ME))),
     [me.userId],
   );
