@@ -1,0 +1,330 @@
+/* Workload and alerts UI. */
+
+.wl-page,
+.wl-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 20px 24px;
+  margin-bottom: 16px;
+}
+
+.wl-page h1,
+.wl-panel h2 {
+  margin: 0 0 4px;
+}
+
+.wl-lead {
+  margin: 0 0 16px;
+  max-width: 60ch;
+}
+
+.wl-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+.wl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+/* ---- buttons and links ---- */
+
+.wl-button {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+}
+
+.wl-button:hover:not(:disabled) {
+  border-color: var(--muted);
+}
+
+.wl-button--primary {
+  background: var(--accent);
+  border-color: var(--accent-dark);
+  color: #fff;
+  font-weight: 600;
+}
+
+.wl-button--primary:hover:not(:disabled) {
+  background: var(--accent-dark);
+  border-color: var(--accent-dark);
+}
+
+.wl-button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.wl-button:focus-visible,
+.wl-input:focus-visible,
+.wl-link:focus-visible,
+.wl-checkbox input:focus-visible {
+  outline: 2px solid var(--accent-dark);
+  outline-offset: 2px;
+}
+
+.wl-link {
+  color: var(--accent-dark);
+}
+
+/* ---- workload table ---- */
+
+.wl-scroll {
+  overflow-x: auto;
+}
+
+.wl-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 560px;
+}
+
+.wl-table th,
+.wl-table td {
+  text-align: left;
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.wl-table th {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.wl-table .wl-num {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.wl-track {
+  position: relative;
+  height: 10px;
+  min-width: 140px;
+  background: #eef0f2;
+  border-radius: 5px;
+}
+
+.wl-fill {
+  height: 100%;
+  border-radius: 5px;
+  background: var(--accent);
+}
+
+.wl-fill--overload { background: #cf222e; }
+.wl-fill--capacity { background: #0969da; }
+
+/* Marks where the member's share of available hours sits on the same 0-100% scale. */
+.wl-tick {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+.wl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 12px 0 0;
+  font-size: 0.875rem;
+}
+
+.wl-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wl-swatch-fill {
+  width: 16px;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--accent);
+}
+
+.wl-swatch-tick {
+  width: 2px;
+  height: 12px;
+  background: var(--ink);
+}
+
+/* ---- badges ---- */
+
+.wl-badge {
+  display: inline-block;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.wl-badge--overload,
+.wl-badge--high { background: #ffebe9; color: #a40e26; }
+.wl-badge--capacity { background: #ddf4ff; color: #0550ae; }
+.wl-badge--balanced,
+.wl-badge--low { background: #eaeef2; color: #424a53; }
+.wl-badge--medium { background: #fff8c5; color: #7d4e00; }
+
+/* ---- states ---- */
+
+.wl-empty {
+  padding: 16px 0 4px;
+}
+
+.wl-empty strong {
+  display: block;
+}
+
+.wl-notice {
+  background: #ddf4ff;
+  border: 1px solid #54aeff;
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-bottom: 12px;
+}
+
+.wl-success {
+  background: #dafbe1;
+  border: 1px solid #4ac26b;
+  padding: 8px 12px;
+  border-radius: 6px;
+  margin-top: 12px;
+}
+
+.wl-banner-space {
+  margin-bottom: 12px;
+}
+
+/* ---- availability form ---- */
+
+.wl-form {
+  display: grid;
+  gap: 16px;
+  max-width: 420px;
+}
+
+.wl-field {
+  display: grid;
+  gap: 4px;
+}
+
+.wl-field label {
+  font-weight: 600;
+}
+
+.wl-input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.wl-input[aria-invalid='true'] {
+  border-color: #cf222e;
+}
+
+.wl-checkbox {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  align-items: start;
+}
+
+.wl-checkbox input {
+  margin-top: 5px;
+}
+
+.wl-checkbox .muted {
+  grid-column: 2;
+}
+
+.wl-hint {
+  font-size: 0.875rem;
+}
+
+/* ---- alerts ---- */
+
+.wl-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wl-button[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: #fff;
+}
+
+.wl-alerts {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.wl-alert {
+  display: grid;
+  gap: 6px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.wl-alert:last-child {
+  border-bottom: 0;
+}
+
+.wl-alert-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.wl-alert-type {
+  font-weight: 600;
+}
+
+.wl-alert-reason {
+  margin: 0;
+  max-width: 70ch;
+}
+
+.wl-alert-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  font-size: 0.875rem;
+}
+
+.wl-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .wl-page,
+  .wl-panel {
+    padding: 16px;
+  }
+}
