@@ -126,17 +126,25 @@ public class ProjectService {
 
     /** GET /api/projects/{projectId}. Team member. */
     public Project get(AuthContext ctx, long projectId) {
-        return db.withConnection(c -> {
-            requirePermission(
-                    c,
-                    ctx,
-                    projectId,
-                    Permission.VIEW_WORKSPACE
-            );
+        return db.withConnection(c -> get(c, ctx, projectId));
+    }
     
-            return projectDao.findById(c, projectId)
-                    .orElseThrow(ApiException::notFound);
-        });
+    /**
+     * SHARED (dashboard). Loads a project and checks view permission
+     * using the caller's existing connection.
+     */
+    public Project get(Connection c, AuthContext ctx, long projectId)
+            throws SQLException {
+    
+        requirePermission(
+                c,
+                ctx,
+                projectId,
+                Permission.VIEW_WORKSPACE
+        );
+    
+        return projectDao.findById(c, projectId)
+                .orElseThrow(ApiException::notFound);
     }
 
     /** PATCH /api/projects/{projectId}. Team lead; version-checked; archived projects are read-only (409). */
