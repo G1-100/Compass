@@ -445,6 +445,73 @@
   opacity: 0.55;
 }
 
+.membersSection {
+  max-width: 640px;
+  margin-top: 24px;
+}
+
+.membersSection h2,
+.membersSection h3 {
+  margin: 0 0 12px;
+}
+
+.membersList {
+  padding-left: 20px;
+}
+
+.membersList h4,
+.membersList p {
+  margin: 0;
+}
+
+.inviteForm {
+  display: grid;
+  gap: 8px;
+  max-width: 420px;
+}
+
+.inviteForm input,
+.inviteForm select {
+  min-height: 40px;
+  border: 1px solid #d7dade;
+  border-radius: 8px;
+  padding: 0 10px;
+  font: inherit;
+}
+
+.inviteForm input:focus,
+.inviteForm select:focus {
+  border-color: #48b968;
+  outline: 2px solid rgba(72, 185, 104, 0.14);
+}
+
+.membersActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.membersActions button {
+  min-height: 38px;
+  border: 1px solid #dfe2e4;
+  border-radius: 8px;
+  padding: 0 12px;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+
+.membersActions button[type='submit'] {
+  border-color: #48b968;
+  background: #48b968;
+  color: #fff;
+}
+
+.membersActions button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 @media (max-width: 600px) {
   .page {
     padding: 16px 14px 36px;
