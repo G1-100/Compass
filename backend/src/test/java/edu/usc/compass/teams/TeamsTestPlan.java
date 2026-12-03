@@ -4,7 +4,6 @@ import edu.usc.compass.auth.Permission;
 import edu.usc.compass.auth.PermissionService;
 import edu.usc.compass.auth.model.AuthContext;
 import edu.usc.compass.common.ApiException;
-import edu.usc.compass.common.AppConfig;
 import edu.usc.compass.common.ErrorCode;
 import edu.usc.compass.common.db.Database;
 import edu.usc.compass.common.db.SqlWork;
@@ -29,7 +28,6 @@ import edu.usc.compass.teams.model.TeamModels.TeamWithRole;
 import edu.usc.compass.teams.model.TeamRole;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.mockito.ArgumentCaptor;
 
 import java.sql.Connection;
@@ -40,7 +38,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -446,18 +443,10 @@ class TeamsTestPlan {
         );
     }
 
-    @EnabledIfEnvironmentVariable(
-            named = "COMPASS_TEST_DB_URL",
-            matches = "jdbc:postgresql:.*"
-    )
     @Test
     void unit6_auditFailureRollsBackRemoval() throws Exception {
-        try (Database realDb = Database.fromConfig(
-                AppConfig.from(Map.of(
-                        "SUPABASE_DB_URL",
-                        System.getenv("COMPASS_TEST_DB_URL")
-                ))
-        )) {
+        // Skips locally without COMPASS_TEST_DB_*; CI provides them.
+        try (Database realDb = TestDatabase.open()) {
             MembershipDao realMembershipDao = new MembershipDao();
             AuditDao realAuditDao = new AuditDao();
     
