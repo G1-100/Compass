@@ -1,10 +1,11 @@
 // Teams, members, invitations, projects and dashboard pages. Owner: Solomon.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { ApiError } from '../../api/client';
 import { notificationsApi } from '../../api/notifications';
 import { teamsApi } from '../../api/teams';
-import type { TeamRole, TeamWithRole } from '../../api/types';
+import type { Invitation, Membership, TeamRole, TeamWithRole } from '../../api/types';
+import { useAuth } from '../../auth/AuthContext';
 import { TodoPage } from '../../components/TodoPage';
 import styles from './TeamsPage.module.css';
 
@@ -406,18 +407,176 @@ export function TeamPage() {
 }
 
 export function TeamMembersPage() {
+  const { teamId: teamIdParam } = useParams();
+  const teamId = Number(teamIdParam);
+  const validTeamId = Number.isSafeInteger(teamId) && teamId > 0 ? teamId : null;
+  const { isSystemAdmin, roleIn } = useAuth();
+  const canInvite = validTeamId !== null && (isSystemAdmin || roleIn(validTeamId) === 'LEAD');
+  const [members, setMembers] = useState<Membership[]>([]);
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<TeamRole>('MEMBER');
+  const [emailError, setEmailError] = useState('');
+  const [pageError, setPageError] = useState('');
+  const [success, setSuccess] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (validTeamId === null) {
+      setPageError('This team could not be found.');
+      setLoading(false);
+      return;
+    }
+
+    Promise.all([
+      teamsApi.listMembers(validTeamId),
+      teamsApi.listInvitations(validTeamId),
+    ])
+      .then(([loadedMembers, loadedInvitations]) => {
+        if (!active) return;
+        setMembers(loadedMembers);
+        setInvitations(loadedInvitations);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setPageError(error instanceof Error ? error.message : 'Could not load team members.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [validTeamId]);
+
+  async function refreshInvitations() {
+    if (validTeamId === null) return;
+    setRefreshing(true);
+    try {
+      setInvitations(await teamsApi.listInvitations(validTeamId));
+    } catch (error) {
+      setPageError(error instanceof Error ? error.message : 'Could not refresh invitations.');
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function inviteMember(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (validTeamId === null || saving) return;
+
+    const inviteeEmail = email.trim();
+    setSaving(true);
+    setEmailError('');
+    setPageError('');
+    setSuccess('');
+    try {
+      await teamsApi.invite(validTeamId, inviteeEmail, role);
+      setEmail('');
+      setRole('MEMBER');
+      setSuccess(`Created an invitation for ${inviteeEmail}.`);
+      await refreshInvitations();
+    } catch (error) {
+      if (error instanceof ApiError) {
+        setPageError(error.message);
+        setEmailError(error.fields.email ?? '');
+      } else {
+        setPageError(error instanceof Error ? error.message : 'Could not create the invitation.');
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <TodoPage
-      title="Team members"
-      owner="Solomon"
-      api={['teamsApi.listMembers', 'teamsApi.changeRole', 'teamsApi.removeMember', 'teamsApi.leave', 'teamsApi.invite', 'teamsApi.listInvitations', 'teamsApi.revokeInvitation', 'teamsApi.auditLog']}
-      todos={[
-        'Members with role and join date',
-        'Leads: change role, remove, invite by email, revoke pending invites',
-        'Explain the 409 when removing/demoting the last lead',
-        'Audit-trail modal (leads)',
-      ]}
-    />
+    <section className={styles.page}>
+      <h1 className={styles.title}>Team members</h1>
+      {pageError && <p className={styles.error} role="alert">{pageError}</p>}
+      {loading && <p>Loading team members...</p>}
+
+      <section className={styles.membersSection} aria-labelledby="team-members-heading">
+        <h2 id="team-members-heading">Members</h2>
+        {members.length === 0 && !loading ? (
+          <p>No team members found.</p>
+        ) : (
+          <ul className={styles.membersList}>
+            {members.map((member) => (
+              <li key={member.membershipId}>
+                <strong>{member.displayName}</strong> — {member.role}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {canInvite && (
+        <section className={styles.membersSection} aria-labelledby="invite-member-heading">
+          <h2 id="invite-member-heading">Invite a member</h2>
+          {success && <p role="status">{success}</p>}
+          <form className={styles.inviteForm} onSubmit={inviteMember}>
+            <label htmlFor="invite-email">Email address</label>
+            <input
+              id="invite-email"
+              type="email"
+              value={email}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setEmailError('');
+              }}
+              aria-invalid={emailError ? true : undefined}
+              aria-describedby={emailError ? 'invite-email-error' : undefined}
+              disabled={saving}
+              required
+            />
+            {emailError && <p id="invite-email-error" className={styles.error}>{emailError}</p>}
+
+            <label htmlFor="invite-role">Invited role</label>
+            <select
+              id="invite-role"
+              value={role}
+              onChange={(event) => setRole(event.target.value as TeamRole)}
+              disabled={saving}
+            >
+              <option value="MEMBER">Member</option>
+              <option value="LEAD">Lead</option>
+            </select>
+
+            <div className={styles.membersActions}>
+              <button type="submit" disabled={saving || loading}>
+                {saving ? 'Creating invitation...' : 'Invite'}
+              </button>
+              <button
+                type="button"
+                aria-label="Refresh invitations"
+                disabled={saving || refreshing}
+                onClick={() => void refreshInvitations()}
+              >
+                Refresh invitations
+              </button>
+            </div>
+          </form>
+
+          <h3>Invitations</h3>
+          {invitations.length === 0 ? (
+            <p>No invitations found.</p>
+          ) : (
+            <ul className={styles.membersList}>
+              {invitations.map((invitation) => (
+                <li key={invitation.invitationId}>
+                  <h4>{invitation.inviteeEmail}</h4>
+                  <p>{invitation.role} · {invitation.status}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+    </section>
   );
 }
 
