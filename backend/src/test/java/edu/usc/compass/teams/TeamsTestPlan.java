@@ -14,6 +14,7 @@ import edu.usc.compass.notifications.model.NotificationModels.NotificationType;
 import edu.usc.compass.teams.TeamDtos.CreateTeamRequest;
 import edu.usc.compass.teams.TeamDtos.InviteRequest;
 import edu.usc.compass.teams.TeamDtos.RenameTeamRequest;
+import edu.usc.compass.teams.dao.AuditDao;
 import edu.usc.compass.teams.dao.InvitationDao;
 import edu.usc.compass.teams.dao.MembershipDao;
 import edu.usc.compass.teams.dao.TeamDao;
@@ -30,11 +31,15 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
 import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -438,9 +443,152 @@ class TeamsTestPlan {
         );
     }
 
-    @Disabled("Requires database-backed rollback test")
     @Test
-    void unit6_auditFailureRollsBackRemoval() {}
+    void unit6_auditFailureRollsBackRemoval() throws Exception {
+        // Skips locally without COMPASS_TEST_DB_*; CI provides them.
+        try (Database realDb = TestDatabase.open()) {
+            MembershipDao realMembershipDao = new MembershipDao();
+            AuditDao realAuditDao = new AuditDao();
+    
+            RollbackSeed seed = seedRollbackFixture(realDb);
+    
+            try {
+                // Confirm the starting membership was committed.
+                Membership before = realDb.withConnection(c ->
+                        realMembershipDao
+                                .find(c, seed.teamId(), seed.targetUserId())
+                                .orElseThrow()
+                );
+    
+                assertEquals(
+                        seed.targetMembershipId(),
+                        before.membershipId()
+                );
+    
+                AuditLogService failingAudit = mock(AuditLogService.class);
+                NotificationService notifications =
+                        mock(NotificationService.class);
+    
+                IllegalStateException simulatedFailure =
+                        new IllegalStateException(
+                                "Simulated audit failure."
+                        );
+    
+                doAnswer(invocation -> {
+                    Connection transactionConnection =
+                            invocation.getArgument(0);
+    
+                    // Prove the real DELETE already occurred inside
+                    // the transaction before we simulate the failure.
+                    assertTrue(
+                            realMembershipDao.find(
+                                    transactionConnection,
+                                    seed.teamId(),
+                                    seed.targetUserId()
+                            ).isEmpty(),
+                            "The membership should be deleted inside the transaction."
+                    );
+    
+                    // Insert a real audit row before throwing. This lets
+                    // us verify that this write rolls back as well.
+                    realAuditDao.insert(
+                            transactionConnection,
+                            seed.teamId(),
+                            seed.actorUserId(),
+                            seed.targetUserId(),
+                            AuditEventType.MEMBER_REMOVED,
+                            "Rollback test audit entry."
+                    );
+    
+                    throw simulatedFailure;
+                }).when(failingAudit).record(
+                        any(Connection.class),
+                        eq(seed.teamId()),
+                        eq(Long.valueOf(seed.actorUserId())),
+                        eq(Long.valueOf(seed.targetUserId())),
+                        eq(AuditEventType.MEMBER_REMOVED),
+                        anyString()
+                );
+    
+                AuthContext actor = mock(AuthContext.class);
+    
+                when(actor.userId()).thenReturn(seed.actorUserId());
+                when(actor.roleIn(seed.teamId()))
+                        .thenReturn(Optional.of(TeamRole.LEAD));
+    
+                // Real transaction manager, membership DAO, and permissions.
+                MembershipService service = new MembershipService(
+                        realDb,
+                        realMembershipDao,
+                        failingAudit,
+                        notifications,
+                        new PermissionService()
+                );
+    
+                IllegalStateException error = assertThrows(
+                        IllegalStateException.class,
+                        () -> service.updateTeamMembership(
+                                actor,
+                                seed.teamId(),
+                                seed.targetUserId(),
+                                MembershipAction.REMOVE,
+                                null,
+                                null
+                        )
+                );
+    
+                assertSame(simulatedFailure, error);
+    
+                // A fresh connection checkout reads the committed state
+                // after Database.inTransaction has rolled back.
+                Membership after = realDb.withConnection(c ->
+                        realMembershipDao
+                                .find(c, seed.teamId(), seed.targetUserId())
+                                .orElseThrow()
+                );
+    
+                assertEquals(
+                        before,
+                        after,
+                        "Rollback must restore the original membership."
+                );
+    
+                boolean leadStillExists = realDb.withConnection(c ->
+                        realMembershipDao.find(
+                                c,
+                                seed.teamId(),
+                                seed.actorUserId()
+                        ).isPresent()
+                );
+    
+                assertTrue(leadStillExists);
+    
+                long auditCount = realDb.withConnection(c ->
+                        realAuditDao.countByTeam(c, seed.teamId())
+                );
+    
+                assertEquals(
+                        0L,
+                        auditCount,
+                        "The audit row inserted before failure must also roll back."
+                );
+    
+                verify(failingAudit).record(
+                        any(Connection.class),
+                        eq(seed.teamId()),
+                        eq(Long.valueOf(seed.actorUserId())),
+                        eq(Long.valueOf(seed.targetUserId())),
+                        eq(AuditEventType.MEMBER_REMOVED),
+                        anyString()
+                );
+    
+                // Audit failed before notification queueing was reached.
+                verifyNoInteractions(notifications);
+            } finally {
+                cleanupRollbackFixture(realDb, seed);
+            }
+        }
+    }
 
     @Test
     void unit7_teamNameLimits_rejectsInvalidNames() throws Exception {
@@ -987,6 +1135,120 @@ class TeamsTestPlan {
                         "\uD83D\uDE00".repeat(60)
                 }
         };
+    }
+
+    private record RollbackSeed(
+            long teamId,
+            long actorUserId,
+            long targetUserId,
+            long targetMembershipId
+    ) {
+    }
+    
+    private static RollbackSeed seedRollbackFixture(Database db) {
+        return db.inTransaction(c -> {
+            String suffix = UUID.randomUUID().toString();
+    
+            long actorId = insertRollbackUser(
+                    c,
+                    "rollback-lead-" + suffix + "@example.test",
+                    "Rollback Lead"
+            );
+    
+            long targetId = insertRollbackUser(
+                    c,
+                    "rollback-member-" + suffix + "@example.test",
+                    "Rollback Member"
+            );
+    
+            TeamDao teams = new TeamDao();
+            MembershipDao memberships = new MembershipDao();
+    
+            long teamId = teams.insert(
+                    c,
+                    "Rollback Test Team",
+                    actorId
+            );
+    
+            memberships.insert(
+                    c,
+                    teamId,
+                    actorId,
+                    TeamRole.LEAD
+            );
+    
+            long targetMembershipId = memberships.insert(
+                    c,
+                    teamId,
+                    targetId,
+                    TeamRole.MEMBER
+            );
+    
+            return new RollbackSeed(
+                    teamId,
+                    actorId,
+                    targetId,
+                    targetMembershipId
+            );
+        });
+    }
+    
+    private static long insertRollbackUser(
+            Connection c,
+            String email,
+            String displayName
+    ) throws SQLException {
+        String sql = """
+                INSERT INTO users (
+                    email,
+                    display_name,
+                    activated
+                )
+                VALUES (?, ?, TRUE)
+                RETURNING user_id
+                """;
+    
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            ps.setString(1, email);
+            ps.setString(2, displayName);
+    
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException(
+                            "Creating a rollback-test user returned no ID."
+                    );
+                }
+    
+                return rs.getLong("user_id");
+            }
+        }
+    }
+    
+    private static void cleanupRollbackFixture(
+            Database db,
+            RollbackSeed seed
+    ) {
+        db.inTransaction(c -> {
+            // Delete only the specific team created by this test.
+            // Its memberships and audit rows cascade.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "DELETE FROM teams WHERE team_id = ?"
+            )) {
+                ps.setLong(1, seed.teamId());
+                ps.executeUpdate();
+            }
+    
+            // Delete only the two synthetic accounts created by this test.
+            try (PreparedStatement ps = c.prepareStatement(
+                    "DELETE FROM users WHERE user_id IN (?, ?)"
+            )) {
+                ps.setLong(1, seed.actorUserId());
+                ps.setLong(2, seed.targetUserId());
+                ps.executeUpdate();
+            }
+    
+            return null;
+        });
     }
 
     /**
