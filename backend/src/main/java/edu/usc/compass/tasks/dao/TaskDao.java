@@ -82,6 +82,20 @@ public class TaskDao {
         return first(c, SELECT_TASK + "WHERE t.task_id = ? FOR UPDATE OF t", List.of(taskId));
     }
 
+    /**
+     * SHARED (dashboard). All board tasks for one project, with assignees.
+     * Excludes pending and rejected suggestions. No pagination.
+     */
+    public List<Task> findAllForProject(Connection c, long projectId) {
+        String sql = SELECT_TASK + """
+                WHERE t.project_id = ?
+                  AND %s
+                ORDER BY t.task_id
+                """.formatted(IS_BOARD_TASK);
+    
+        return withAssignees(c, sql, List.of(projectId));
+    }
+    
     /** Task board query with filters, sorting and paging. Excludes PENDING/REJECTED suggestions. */
     public List<Task> findByProject(Connection c, long projectId, TaskFilter filter, PageRequest page) {
         List<Object> params = new ArrayList<>();
