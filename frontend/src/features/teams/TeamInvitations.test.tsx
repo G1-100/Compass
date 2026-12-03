@@ -134,7 +134,6 @@ function deferred<T>() {
 async function waitForInvitationForm() {
   const button = await screen.findByRole('button', {
     name: 'Invite',
-    exact: true,
   });
 
   await waitFor(() => {
@@ -281,7 +280,6 @@ describe('Team invitation form', () => {
       expect(
         screen.getByRole('button', {
           name: 'Invite',
-          exact: true,
         }),
       ).toBeEnabled();
     });
@@ -340,7 +338,6 @@ describe('Team invitation form', () => {
       expect(
         screen.getByRole('button', {
           name: 'Invite',
-          exact: true,
         }),
       ).toBeEnabled();
     });
