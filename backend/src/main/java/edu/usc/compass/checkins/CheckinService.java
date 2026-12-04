@@ -155,7 +155,8 @@ public class CheckinService {
                     .orElseThrow(() -> ApiException.versionConflict(current));
             NotificationType type = completing ? CHECKIN_COMPLETED : CHECKIN_CANCELED;
             String action = completing ? "completed" : "canceled";
-            notifyTeam(c, saved, type, "The check-in at " + saved.scheduledAt() + " was " + action + ".");
+            String scheduledTime = CheckinTimes.format(saved.scheduledAt());
+            notifyTeam(c, saved, type, "The check-in at " + scheduledTime + " was " + action + ".");
             return saved;
         });
     }

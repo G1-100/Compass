@@ -21,6 +21,8 @@ declare global {
 }
 
 let scriptPromise: Promise<void> | null = null;
+let initializedAccounts: GoogleAccountsId | null = null;
+let receiveCredential: ((credential: string) => void) | null = null;
 
 function loadGsi(): Promise<void> {
   if (window.google?.accounts?.id) return Promise.resolve();
@@ -51,19 +53,30 @@ export function GoogleSignInButton({ onCredential }: { onCredential: (credential
   useEffect(() => {
     if (!clientId) return;
     let cancelled = false;
+    const handleCredential = (credential: string) => callbackRef.current(credential);
     loadGsi()
       .then(() => {
-        if (cancelled || !ref.current || !window.google) return;
-        window.google.accounts.id.initialize({
-          client_id: clientId,
-          ux_mode: 'popup',
-          callback: (r) => callbackRef.current(r.credential),
-        });
-        window.google.accounts.id.renderButton(ref.current, { theme: 'outline', size: 'large', text: 'signin_with', width: 280 });
+        if (cancelled || !ref.current) return;
+        const accounts = window.google?.accounts?.id;
+        if (!accounts) {
+          setFailed(true);
+          return;
+        }
+        if (initializedAccounts !== accounts) {
+          accounts.initialize({
+            client_id: clientId,
+            ux_mode: 'popup',
+            callback: ({ credential }) => receiveCredential?.(credential),
+          });
+          initializedAccounts = accounts;
+        }
+        receiveCredential = handleCredential;
+        accounts.renderButton(ref.current, { theme: 'outline', size: 'large', text: 'signin_with', width: 280 });
       })
       .catch(() => !cancelled && setFailed(true));
     return () => {
       cancelled = true;
+      if (receiveCredential === handleCredential) receiveCredential = null;
     };
   }, [clientId]);
 

@@ -20,7 +20,6 @@ export function Layout() {
           <NavLink to="/my-tasks">My tasks</NavLink>
           <NavLink to="/invitations">Invitations</NavLink>
         </nav>
-        <span className={styles.experimentalHeader}>Experimental Header</span>
         <div className={styles.topbarRight}>
           <NotificationBell />
           <NavLink to="/profile" className={styles.profile}>

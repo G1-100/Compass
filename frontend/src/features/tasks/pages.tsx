@@ -4,7 +4,6 @@ import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { fetchAllPages, MAX_PAGE_SIZE, tasksApi, type TaskInput } from '../../api/tasks';
 import type { EffortLevel, Sprint, Task, TaskStatus } from '../../api/types';
 import { EFFORT_POINTS } from '../../api/types';
-import { useAuth } from '../../auth/AuthContext';
 import {
   daysUntil,
   DUE_BUCKET_LABEL,
@@ -13,12 +12,14 @@ import {
   errorText,
   formatDate,
   groupByDue,
+  isBoardTask,
   PREVIEW_ME,
   PREVIEW_TASKS,
   shouldUsePreview,
   sprintName,
   STATUS_LABEL,
   STATUS_ORDER,
+  useCanManageTasks,
   useCurrentUser,
   useProjectContext,
 } from './data';
@@ -31,8 +32,6 @@ const PAGE_SIZE = 20;
 type Tab = 'all' | 'backlog' | 'suggested';
 type SortKey = 'dueDate' | 'effort' | 'sprint';
 
-const isApproved = (task: Task) => task.suggestionStatus === null || task.suggestionStatus === 'APPROVED';
-
 // ---------------------------------------------------------------------------
 // Shared task list state: loading, preview fallback and status changes.
 // ---------------------------------------------------------------------------
@@ -42,10 +41,14 @@ function useTaskCollection(load: () => Promise<Task[]>, previewTasks: () => Task
   const [preview, setPreview] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [loadVersion, setLoadVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError('');
+    setTasks([]);
+    setPreview(false);
     load()
       .then((items) => {
         if (!active) return;
@@ -67,7 +70,9 @@ function useTaskCollection(load: () => Promise<Task[]>, previewTasks: () => Task
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, loadVersion]);
+
+  const reload = () => setLoadVersion((current) => current + 1);
 
   const replace = useCallback((updated: Task) => {
     setTasks((current) => {
@@ -91,14 +96,7 @@ function useTaskCollection(load: () => Promise<Task[]>, previewTasks: () => Task
     }
   }
 
-  return { tasks, preview, loading, error, setError, replace, remove, changeStatus };
-}
-
-function useIsLead(teamId: number | undefined, members: { userId: number; role: string }[]) {
-  const { roleIn } = useAuth();
-  const me = useCurrentUser();
-  const role = (teamId !== undefined ? roleIn(teamId) : null) ?? members.find((m) => m.userId === me.userId)?.role;
-  return role === 'LEAD';
+  return { tasks, preview, loading, error, setError, reload, replace, remove, changeStatus };
 }
 
 function sortTasks(tasks: Task[], key: SortKey, order: 'asc' | 'desc', sprints: Sprint[]): Task[] {
@@ -128,7 +126,7 @@ export function TaskBoardPage() {
   const projectId = Number(useParams().projectId);
   const me = useCurrentUser();
   const context = useProjectContext(projectId);
-  const isLead = useIsLead(context.project?.teamId, context.members);
+  const canManageTasks = useCanManageTasks(context);
   const [params, setParams] = useSearchParams();
 
   const collection = useTaskCollection(
@@ -167,7 +165,7 @@ export function TaskBoardPage() {
 
   useEffect(() => setPage(1), [tab, q, status, assignee, sprintFilter, overdueOnly, riskOnly, sortKey, order]);
 
-  const approved = tasks.filter(isApproved);
+  const approved = tasks.filter(isBoardTask);
   const suggestions = tasks.filter((t) => t.suggestionStatus === 'PENDING');
   const activeSprint = context.sprints.find((s) => s.status === 'ACTIVE');
 
@@ -295,13 +293,15 @@ export function TaskBoardPage() {
           <button type="button" className={styles.secondaryButton} onClick={() => setFormMode('suggest')}>
             + Suggest task
           </button>
-          {isLead && (
+          {canManageTasks && (
             <button type="button" className={styles.primaryButton} onClick={() => setFormMode('create')}>
               + Create task
             </button>
           )}
         </div>
       </header>
+
+      {preview && <p role="status">Development preview. Changes reset when you reload.</p>}
 
       {activeSprint && (
         <section className={styles.hero} aria-label={`${activeSprint.name} progress`}>
@@ -479,7 +479,7 @@ export function TaskBoardPage() {
       ) : (
         <div className={styles.listCard}>
           {loading && <p className={styles.emptyState}>Loading tasks…</p>}
-          {!loading && pageItems.length === 0 && (
+          {!loading && !error && pageItems.length === 0 && (
             <div className={styles.emptyState}>
               <strong>
                 {anyFilter ? 'No tasks match these filters' : tab === 'suggested' ? 'No pending suggestions' : tab === 'backlog' ? 'The backlog is empty' : 'No tasks yet'}
@@ -516,7 +516,7 @@ export function TaskBoardPage() {
                           status={<span className={`${styles.pill} ${styles.pillSuggested}`}>Suggested</span>}
                           trailing={
                             <span className={styles.rowActions} onClick={(e) => e.stopPropagation()}>
-                              {isLead ? (
+                              {canManageTasks ? (
                                 <>
                                   <button type="button" className={styles.secondaryButton} onClick={() => void reject(task)}>
                                     Reject
@@ -544,7 +544,7 @@ export function TaskBoardPage() {
                           <StatusPill
                             status={task.status}
                             label={`Status of ${task.title}`}
-                            onChange={mine ? (next) => void changeStatus(task, next) : undefined}
+                            onChange={mine || canManageTasks ? (next) => void changeStatus(task, next) : undefined}
                           />
                         }
                         onOpen={open}
@@ -580,6 +580,7 @@ export function TaskBoardPage() {
 
       {openTask && (
         <TaskDetailPanel
+          key={openTask.taskId}
           task={openTask}
           preview={preview}
           onClose={() => setParam('task', null)}
@@ -753,44 +754,55 @@ export function MyTasksPage({ openTaskId = null }: { openTaskId?: number | null 
   const me = useCurrentUser();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
-  const [extraTask, setExtraTask] = useState<Task | null>(null);
-  const [extraPreview, setExtraPreview] = useState(false);
+  const [extraTask, setExtraTask] = useState<{ task: Task; preview: boolean } | null>(null);
 
   const collection = useTaskCollection(
     () => fetchAllPages((page) => tasksApi.listMine({ page, pageSize: MAX_PAGE_SIZE })),
-    () => PREVIEW_TASKS.filter((t) => isApproved(t) && t.assignees.some((a) => a.userId === (me.userId || PREVIEW_ME))),
+    () => PREVIEW_TASKS.filter((t) => isBoardTask(t) && t.assignees.some((a) => a.userId === (me.userId || PREVIEW_ME))),
     [me.userId],
   );
-  const { tasks, preview, loading, error, setError, replace, remove, changeStatus } = collection;
+  const { tasks, preview, loading, error, setError, reload, replace, remove, changeStatus } = collection;
 
   // A task opened from a notification may not be assigned to me — fetch it on its own.
   const listed = tasks.find((t) => t.taskId === openTaskId) ?? null;
+  const extra = extraTask?.task.taskId === openTaskId ? extraTask : null;
   useEffect(() => {
-    if (openTaskId === null || loading || listed) {
-      setExtraTask(null);
-      return;
-    }
+    if (openTaskId === null || loading || listed || extra) return;
     let active = true;
     tasksApi
       .get(openTaskId)
       .then((task) => {
         if (!active) return;
-        setExtraTask(task);
-        setExtraPreview(false);
+        setExtraTask({ task, preview: false });
       })
       .catch((err: unknown) => {
         if (!active) return;
-        const fallback = PREVIEW_TASKS.find((t) => t.taskId === openTaskId) ?? null;
-        setExtraTask(fallback);
-        setExtraPreview(true);
-        if (!fallback && !shouldUsePreview(err)) setError(errorText(err, 'Could not open task'));
+        const fallback = shouldUsePreview(err) ? PREVIEW_TASKS.find((t) => t.taskId === openTaskId) : undefined;
+        if (fallback) setExtraTask({ task: fallback, preview: true });
+        else setError(errorText(err, 'Could not open task'));
       });
     return () => {
       active = false;
     };
-  }, [openTaskId, loading, listed, setError]);
+  }, [openTaskId, loading, listed, extra, setError]);
 
-  const openTask = listed ?? extraTask;
+  const openTask = listed ?? extra?.task;
+  const openTaskPreview = listed ? preview : (extra?.preview ?? false);
+
+  function updateOpenTask(task: Task) {
+    const assignedToMe = isBoardTask(task) && task.assignees.some((assignee) => assignee.userId === me.userId);
+    if (assignedToMe && (listed || (preview && openTaskPreview))) {
+      replace(task);
+      return;
+    }
+    if (listed) remove(task.taskId);
+    setExtraTask({ task, preview: openTaskPreview });
+    if (assignedToMe && !openTaskPreview && !openTask?.assignees.some((assignee) => assignee.userId === me.userId)) {
+      // The server also filters out archived projects and teams the user has left.
+      reload();
+    }
+  }
+
   const needle = q.trim().toLowerCase();
   const visible = sortTasks(
     tasks.filter((t) => !needle || t.title.toLowerCase().includes(needle) || t.description?.toLowerCase().includes(needle)),
@@ -816,6 +828,8 @@ export function MyTasksPage({ openTaskId = null }: { openTaskId?: number | null 
         </div>
       </header>
 
+      {preview && <p role="status">Development preview. Changes reset when you reload.</p>}
+
       {error && (
         <p className={styles.errorBar} role="alert">
           {error}
@@ -827,7 +841,7 @@ export function MyTasksPage({ openTaskId = null }: { openTaskId?: number | null 
 
       <div className={styles.listCard}>
         {loading && <p className={styles.emptyState}>Loading tasks…</p>}
-        {!loading && visible.length === 0 && (
+        {!loading && !error && visible.length === 0 && (
           <div className={styles.emptyState}>
             <strong>{needle ? 'No tasks match your search' : 'Nothing on your plate'}</strong>
             <span>{needle ? 'Try a different word.' : 'Tasks assigned to you will show up here.'}</span>
@@ -856,10 +870,11 @@ export function MyTasksPage({ openTaskId = null }: { openTaskId?: number | null 
 
       {openTask && (
         <TaskDetailPanel
+          key={openTask.taskId}
           task={openTask}
-          preview={listed ? preview : extraPreview}
+          preview={openTaskPreview}
           onClose={() => navigate('/my-tasks')}
-          onTaskChange={(task) => (listed ? replace(task) : setExtraTask(task))}
+          onTaskChange={updateOpenTask}
           onTaskRemoved={(id) => {
             remove(id);
             navigate('/my-tasks');

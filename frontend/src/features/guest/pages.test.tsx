@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { Link, MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '../../api/client';
 import { guestApi } from '../../api/guest';
@@ -72,6 +72,36 @@ describe('GuestViewPage', () => {
     await screen.findByRole('heading', { name: 'Compass' });
     expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in');
     expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/register');
+  });
+
+  it('updates the browser title for the current guest link and restores it on exit', async () => {
+    const originalTitle = document.title;
+    let finishLoading!: (view: GuestProjectView) => void;
+    const nextView = new Promise<GuestProjectView>((resolve) => { finishLoading = resolve; });
+    api.view.mockResolvedValueOnce(view).mockReturnValueOnce(nextView);
+    render(
+      <MemoryRouter initialEntries={['/guest/first']}>
+        <Link to="/guest/second">Open another shared project</Link>
+        <Routes>
+          <Route path="/guest/:token" element={<GuestViewPage />} />
+          <Route path="/sign-in" element={<h1>Sign in to Compass</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+
+    await screen.findByRole('heading', { name: 'Compass' });
+    await waitFor(() => expect(document.title).toBe('Compass · Compass'));
+
+    fireEvent.click(screen.getByRole('link', { name: 'Open another shared project' }));
+    expect(await screen.findByText('Loading…')).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Shared project · Compass'));
+    finishLoading({ ...view, projectName: 'Another project' });
+    await screen.findByRole('heading', { name: 'Another project' });
+    await waitFor(() => expect(document.title).toBe('Another project · Compass'));
+
+    fireEvent.click(screen.getByRole('link', { name: 'Sign in' }));
+    await screen.findByRole('heading', { name: 'Sign in to Compass' });
+    await waitFor(() => expect(document.title).toBe(originalTitle));
   });
 
   it('says the link has expired for GUEST_LINK_UNAVAILABLE, with no project data', async () => {

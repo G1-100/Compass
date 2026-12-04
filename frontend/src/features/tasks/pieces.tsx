@@ -11,7 +11,7 @@ const STATUS_CLASS: Record<TaskStatus, string> = {
   DONE: styles.statusDone,
 };
 
-/** Status pill. When `onChange` is given it becomes a dropdown (only assignees may change status). */
+/** Status pill. When `onChange` is given it becomes a dropdown. */
 export function StatusPill({
   status,
   onChange,

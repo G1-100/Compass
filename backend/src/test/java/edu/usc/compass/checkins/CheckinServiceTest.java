@@ -19,6 +19,8 @@ import edu.usc.compass.common.VersionRequest;
 import edu.usc.compass.common.db.Database;
 import edu.usc.compass.common.db.SqlWork;
 import edu.usc.compass.notifications.NotificationService;
+import edu.usc.compass.notifications.model.NotificationModels.NotificationRequest;
+import edu.usc.compass.notifications.model.NotificationModels.NotificationType;
 import edu.usc.compass.projects.dao.ProjectDao;
 import edu.usc.compass.tasks.dao.TaskDao;
 import edu.usc.compass.teams.model.TeamRole;
@@ -41,6 +43,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -53,13 +56,14 @@ class CheckinServiceTest {
 
     private final Connection connection = mock(Connection.class);
     private final CheckinDao dao = mock(CheckinDao.class);
+    private final NotificationService notifications = mock(NotificationService.class);
     private CheckinService service;
 
     @BeforeEach
     void setUp() throws Exception {
         Database db = mock(Database.class);
         when(db.inTransaction(any())).thenAnswer(call -> call.<SqlWork<?>>getArgument(0).run(connection));
-        service = new CheckinService(db, dao, mock(PermissionService.class), mock(NotificationService.class),
+        service = new CheckinService(db, dao, mock(PermissionService.class), notifications,
                 new TaskDao(), new ProjectDao(), Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
@@ -112,6 +116,27 @@ class CheckinServiceTest {
         assertEquals(Set.of("version"), missingVersion.fields().keySet());
         var negativeVersion = assertThrows(ApiException.class, () -> service.complete(LEAD, 1, new VersionRequest(-1)));
         assertEquals(Set.of("version"), negativeVersion.fields().keySet());
+    }
+
+    @Test
+    void localizesCancellationAndCompletionNotifications() throws Exception {
+        Checkin scheduled = checkin(FUTURE, null, null);
+        when(dao.findForUpdate(connection, 1)).thenReturn(Optional.of(scheduled));
+        when(dao.setStatus(eq(connection), eq(1L), any(CheckinStatus.class), nullable(Instant.class), eq(1)))
+                .thenAnswer(call -> Optional.of(new Checkin(1, 1, null, FUTURE, null, call.getArgument(2),
+                        LEAD.userId(), NOW, call.getArgument(3), 2)));
+        when(dao.findRecipients(connection, 1, false)).thenReturn(List.of(LEAD.userId()));
+        when(dao.findRecipients(connection, 1, true)).thenReturn(List.of(3L));
+
+        service.cancel(LEAD, 1, new VersionRequest(1));
+        service.complete(LEAD, 1, new VersionRequest(1));
+
+        verify(notifications).notify(connection, new NotificationRequest(List.of(LEAD.userId()),
+                NotificationType.CHECKIN_CANCELED, null, null,
+                "The check-in at Sat, Nov 21, 2026, 1:00 PM PST was canceled.", true));
+        verify(notifications).notify(connection, new NotificationRequest(List.of(3L),
+                NotificationType.CHECKIN_COMPLETED, null, null,
+                "The check-in at Sat, Nov 21, 2026, 1:00 PM PST was completed.", true));
     }
 
     @Test

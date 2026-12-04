@@ -244,6 +244,10 @@ export function GuestLinksPanel({ projectId }: { projectId: number }) {
 /** Public page at /guest/:token — no sign-in, no app chrome. */
 export function GuestViewPage() {
   const { token = '' } = useParams();
+  return <GuestView key={token} token={token} />;
+}
+
+function GuestView({ token }: { token: string }) {
   const [view, setView] = useState<GuestProjectView | null>(null);
   const [error, setError] = useState<unknown>(null);
 
@@ -261,7 +265,11 @@ export function GuestViewPage() {
   }, [load]);
 
   useEffect(() => {
+    const previousTitle = document.title;
     document.title = view ? `${view.projectName} · Compass` : 'Shared project · Compass';
+    return () => {
+      document.title = previousTitle;
+    };
   }, [view]);
 
   const unavailable = error instanceof ApiError && (error.code === 'GUEST_LINK_UNAVAILABLE' || error.status === 404);

@@ -4,20 +4,20 @@ import { ApiError } from '../../api/client';
 import { tasksApi } from '../../api/tasks';
 import type { ActivityEntry, Comment, EffortLevel, Task, TaskStatus } from '../../api/types';
 import { EFFORT_POINTS } from '../../api/types';
-import { useAuth } from '../../auth/AuthContext';
 import { ConflictDialog } from '../../components/shared';
 import {
   EFFORT_LABEL,
   EFFORT_ORDER,
   errorText,
   formatDate,
+  isBoardTask,
   PREVIEW_ACTIVITY,
   PREVIEW_COMMENTS,
   riskMessage,
-  shouldUsePreview,
   sprintName,
   STATUS_LABEL,
   timeAgo,
+  useCanManageTasks,
   useCurrentUser,
   useProjectContext,
 } from './data';
@@ -108,13 +108,12 @@ export function TaskDetailPanel({
   onTaskChange: (task: Task) => void;
   onTaskRemoved: (taskId: number) => void;
 }) {
-  const { roleIn } = useAuth();
   const me = useCurrentUser();
   const context = useProjectContext(task.projectId);
-  const teamId = context.project?.teamId;
-  const role = (teamId !== undefined ? roleIn(teamId) : null) ?? context.members.find((m) => m.userId === me.userId)?.role ?? null;
-  const isLead = role === 'LEAD';
+  const canManageTasks = useCanManageTasks(context);
   const isAssignee = task.assignees.some((a) => a.userId === me.userId);
+  const canEdit = isBoardTask(task) && canManageTasks;
+  const canChangeStatus = isBoardTask(task) && (isAssignee || canManageTasks);
   const milestone = context.milestones.find((m) => m.linkedTaskIds.includes(task.taskId))?.milestone;
 
   const [error, setError] = useState('');
@@ -126,10 +125,12 @@ export function TaskDetailPanel({
   const [rows, setRows] = useState<AssigneeRow[]>(() => toRows(task));
   const [addingAssignee, setAddingAssignee] = useState(false);
   const [tab, setTab] = useState<'comments' | 'activity'>('comments');
-  const [comments, setComments] = useState<Comment[]>([]);
-  const [commentsPreview, setCommentsPreview] = useState(false);
+  const [comments, setComments] = useState<Comment[] | null>(null);
+  const [commentsError, setCommentsError] = useState('');
   const [activity, setActivity] = useState<ActivityEntry[] | null>(null);
+  const [activityError, setActivityError] = useState('');
   const [commentText, setCommentText] = useState('');
+  const [postingComment, setPostingComment] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   // Reset local state whenever a different task (or a newer version of it) is shown.
@@ -143,37 +144,50 @@ export function TaskDetailPanel({
     setError('');
     setTab('comments');
     setActivity(null);
+    setActivityError('');
     setAddingAssignee(false);
+    setCommentsError('');
+    if (preview) {
+      setComments(PREVIEW_COMMENTS[task.taskId] ?? []);
+      return;
+    }
+    setComments(null);
     let active = true;
     tasksApi
       .comments(task.taskId)
       .then((page) => {
         if (!active) return;
         setComments(page.items);
-        setCommentsPreview(false);
       })
       .catch((err: unknown) => {
         if (!active) return;
-        setComments(PREVIEW_COMMENTS[task.taskId] ?? []);
-        setCommentsPreview(true);
-        if (!shouldUsePreview(err)) setError(errorText(err, 'Could not load comments'));
+        setComments([]);
+        setCommentsError(errorText(err, 'Could not load comments'));
       });
     return () => {
       active = false;
     };
-  }, [task.taskId]);
+  }, [task.taskId, preview]);
 
   useEffect(() => {
     if (tab !== 'activity' || activity !== null) return;
+    if (preview) {
+      setActivity(PREVIEW_ACTIVITY[task.taskId] ?? []);
+      return;
+    }
     let active = true;
     tasksApi
       .activity(task.taskId)
       .then((page) => active && setActivity(page.items))
-      .catch(() => active && setActivity(PREVIEW_ACTIVITY[task.taskId] ?? []));
+      .catch((err: unknown) => {
+        if (!active) return;
+        setActivity([]);
+        setActivityError(errorText(err, 'Could not load activity'));
+      });
     return () => {
       active = false;
     };
-  }, [tab, activity, task.taskId]);
+  }, [tab, activity, task.taskId, preview]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -298,26 +312,29 @@ export function TaskDetailPanel({
   async function postComment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const text = commentText.trim();
-    if (!text) return;
+    if (!text || comments === null || postingComment) return;
     setError('');
-    if (commentsPreview) {
+    if (preview) {
       setComments((current) => [
-        ...current,
+        ...(current ?? []),
         { commentId: Date.now(), taskId: task.taskId, authorId: me.userId, authorName: me.displayName, commentText: text, createdAt: new Date().toISOString() },
       ]);
       setCommentText('');
       return;
     }
+    setPostingComment(true);
     try {
       const created = await tasksApi.addComment(task.taskId, text);
-      setComments((current) => [...current, created]);
+      setComments((current) => [...(current ?? []), created]);
       setCommentText('');
     } catch (err) {
       setError(errorText(err, 'Could not post comment'));
+    } finally {
+      setPostingComment(false);
     }
   }
 
-  const banner = riskMessage(task);
+  const banner = riskMessage(task, preview);
   const projectName = context.project?.name ?? 'Project';
 
   return (
@@ -329,7 +346,7 @@ export function TaskDetailPanel({
             {projectName} / {sprintName(context.sprints, task.sprintId)}
           </p>
           <div className={styles.panelActions}>
-            {!editing && (
+            {canEdit && !editing && (
               <button type="button" className={styles.ghostButton} onClick={() => setEditing(true)}>
                 Edit
               </button>
@@ -350,10 +367,10 @@ export function TaskDetailPanel({
                   <button type="button" role="menuitem" onClick={() => { setMenuOpen(false); setTab('activity'); }}>
                     View activity
                   </button>
-                  <button type="button" role="menuitem" disabled={!isLead || task.sprintId === null} onClick={moveToBacklog}>
+                  <button type="button" role="menuitem" disabled={!canEdit || task.sprintId === null} onClick={moveToBacklog}>
                     Move to backlog
                   </button>
-                  <button type="button" role="menuitem" className={styles.menuDanger} disabled={!isLead} onClick={() => void deleteTask()}>
+                  <button type="button" role="menuitem" className={styles.menuDanger} disabled={!canManageTasks} onClick={() => void deleteTask()}>
                     Delete task
                   </button>
                 </div>
@@ -368,6 +385,7 @@ export function TaskDetailPanel({
         </header>
 
         <div className={styles.panelBody}>
+          {preview && <p role="status">Development preview. Changes reset when you reload.</p>}
           {editing ? (
             <form className={styles.editForm} onSubmit={saveEdit}>
               <label>
@@ -435,8 +453,8 @@ export function TaskDetailPanel({
               <dl className={styles.details}>
                 <dt>Status</dt>
                 <dd>
-                  <StatusPill status={task.status} onChange={isAssignee ? changeStatus : undefined} disabled={saving} />
-                  {!isAssignee && <span className={styles.detailHint}>Only assignees can change this</span>}
+                  <StatusPill status={task.status} onChange={canChangeStatus ? changeStatus : undefined} disabled={saving} />
+                  {!canChangeStatus && isBoardTask(task) && <span className={styles.detailHint}>Assignees, team leads, and system admins can change status.</span>}
                 </dd>
                 <dt>Due</dt>
                 <dd className={task.overdue ? styles.overdueText : undefined}>
@@ -463,7 +481,7 @@ export function TaskDetailPanel({
                       <div key={row.userId} className={styles.assigneeRow}>
                         <Avatar name={row.displayName} />
                         <span className={styles.assigneeName}>{row.displayName}</span>
-                        {isLead ? (
+                        {canEdit ? (
                           <>
                             <label className={styles.percentInput}>
                               <input
@@ -493,7 +511,7 @@ export function TaskDetailPanel({
                       </div>
                     ))}
                     <div className={styles.assigneeFooter}>
-                      {isLead &&
+                      {canEdit &&
                         (addingAssignee ? (
                           <select
                             autoFocus
@@ -553,7 +571,7 @@ export function TaskDetailPanel({
 
           <div className={styles.panelTabs} role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'comments'} onClick={() => setTab('comments')}>
-              Comments ({comments.length})
+              Comments{comments && ` (${comments.length})`}
             </button>
             <button type="button" role="tab" aria-selected={tab === 'activity'} onClick={() => setTab('activity')}>
               Activity
@@ -562,8 +580,10 @@ export function TaskDetailPanel({
 
           {tab === 'comments' ? (
             <ul className={styles.feed}>
-              {comments.length === 0 && <li className={styles.muted}>No comments yet. Start the conversation below.</li>}
-              {comments.map((comment) => (
+              {comments === null && <li className={styles.muted}>Loading comments…</li>}
+              {commentsError && <li className={styles.formError} role="alert">{commentsError}</li>}
+              {!commentsError && comments?.length === 0 && <li className={styles.muted}>No comments yet. Start the conversation below.</li>}
+              {comments?.map((comment) => (
                 <li key={comment.commentId} className={styles.feedItem}>
                   <Avatar name={comment.authorName} />
                   <div>
@@ -580,7 +600,8 @@ export function TaskDetailPanel({
           ) : (
             <ul className={styles.feed}>
               {activity === null && <li className={styles.muted}>Loading activity…</li>}
-              {activity?.length === 0 && <li className={styles.muted}>No activity yet.</li>}
+              {activityError && <li className={styles.formError} role="alert">{activityError}</li>}
+              {!activityError && activity?.length === 0 && <li className={styles.muted}>No activity yet.</li>}
               {activity?.map((entry) => (
                 <li key={entry.activityId} className={styles.feedItem}>
                   <Avatar name={entry.actorName ?? 'System'} />
@@ -605,9 +626,10 @@ export function TaskDetailPanel({
             placeholder="Write a comment… @ to mention"
             aria-label="Write a comment"
             maxLength={2000}
+            disabled={postingComment}
           />
-          <button type="submit" className={styles.primaryButton} disabled={!commentText.trim()}>
-            Post
+          <button type="submit" className={styles.primaryButton} disabled={postingComment || comments === null || !commentText.trim()}>
+            {postingComment ? 'Posting…' : 'Post'}
           </button>
         </form>
       </aside>

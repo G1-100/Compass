@@ -9,15 +9,6 @@
   border-bottom: 1px solid #eceef0;
 }
 
-.experimentalHeader {
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  color: #777b82;
-  font-size: 14px;
-  font-weight: 600;
-}
-
 .brand {
   display: inline-flex;
   align-items: center;
@@ -80,10 +71,4 @@
 .primaryNav a:hover,
 .profile:hover {
   color: #329b51;
-}
-
-@media (max-width: 760px) {
-  .experimentalHeader {
-    display: none;
-  }
 }

@@ -52,8 +52,8 @@ export function riskBadge(risk: LateRiskStatus): { label: string; tone: 'overdue
 }
 
 /** Longer sentence for the banner at the top of the task panel. */
-export function riskMessage(task: Task): string | null {
-  const note = PREVIEW_RISK_NOTES[task.taskId];
+export function riskMessage(task: Task, preview: boolean): string | null {
+  const note = preview ? PREVIEW_RISK_NOTES[task.taskId] : undefined;
   switch (task.lateRisk) {
     case 'OVERDUE':
       return `Overdue: this task was due ${task.dueDate ? formatDate(task.dueDate, true) : 'earlier'} and isn't done yet`;
@@ -109,9 +109,14 @@ export function errorText(err: unknown, fallback: string): string {
   return err instanceof Error && err.message ? `${fallback}: ${err.message}` : fallback;
 }
 
-/** True when the backend route exists but isn't built yet (or the server isn't reachable in dev). */
+/** Development fixtures can stand in for an unavailable local backend. */
 export function shouldUsePreview(err: unknown): boolean {
-  return err instanceof ApiError && (err.code === 'NOT_IMPLEMENTED' || err.code === 'NETWORK' || err.status === 404 || err.status >= 500);
+  return import.meta.env.DEV && err instanceof ApiError
+    && (err.code === 'NOT_IMPLEMENTED' || err.code === 'NETWORK' || err.status >= 500);
+}
+
+export function isBoardTask(task: Task): boolean {
+  return task.suggestionStatus === null || task.suggestionStatus === 'APPROVED';
 }
 
 // ---- Current user ----
@@ -130,35 +135,34 @@ export interface ProjectContext {
   sprints: Sprint[];
   milestones: MilestoneView[];
   members: Membership[];
-  preview: boolean;
 }
 
-const EMPTY_CONTEXT: ProjectContext = { project: null, sprints: [], milestones: [], members: [], preview: false };
+const EMPTY_CONTEXT: ProjectContext = { project: null, sprints: [], milestones: [], members: [] };
 
 export function useProjectContext(projectId: number | null): ProjectContext {
   const [context, setContext] = useState<ProjectContext>(EMPTY_CONTEXT);
 
   useEffect(() => {
+    setContext(EMPTY_CONTEXT);
     if (projectId === null || Number.isNaN(projectId)) return;
     let active = true;
     (async () => {
-      let preview = false;
-      const settle = async <T,>(call: () => Promise<T>, fallback: T): Promise<T> => {
+      const load = async <T,>(call: () => Promise<T>, empty: T, preview: T): Promise<T> => {
         try {
           return await call();
         } catch (err) {
-          if (!shouldUsePreview(err)) console.warn(err);
-          preview = true;
-          return fallback;
+          if (shouldUsePreview(err)) return preview;
+          console.warn(err);
+          return empty;
         }
       };
-      const project = await settle<Project | null>(() => projectsApi.get(projectId), PREVIEW_PROJECT);
+      const project = await load<Project | null>(() => projectsApi.get(projectId), null, PREVIEW_PROJECT);
       const [sprints, milestones, members] = await Promise.all([
-        settle(() => sprintsApi.list(projectId), PREVIEW_SPRINTS),
-        settle(() => milestonesApi.list(projectId), PREVIEW_MILESTONES),
-        project ? settle(() => teamsApi.listMembers(project.teamId), PREVIEW_MEMBERS) : Promise.resolve(PREVIEW_MEMBERS),
+        load(() => sprintsApi.list(projectId), [], PREVIEW_SPRINTS),
+        load(() => milestonesApi.list(projectId), [], PREVIEW_MILESTONES),
+        project ? load(() => teamsApi.listMembers(project.teamId), [], PREVIEW_MEMBERS) : Promise.resolve([]),
       ]);
-      if (active) setContext({ project, sprints, milestones, members, preview });
+      if (active) setContext({ project, sprints, milestones, members });
     })();
     return () => {
       active = false;
@@ -166,6 +170,13 @@ export function useProjectContext(projectId: number | null): ProjectContext {
   }, [projectId]);
 
   return context;
+}
+
+export function useCanManageTasks({ project, members }: ProjectContext): boolean {
+  const { roleIn, isSystemAdmin } = useAuth();
+  const { userId } = useCurrentUser();
+  const role = project ? roleIn(project.teamId) : null;
+  return isSystemAdmin || (role ?? members.find((member) => member.userId === userId)?.role) === 'LEAD';
 }
 
 // ---- Design preview data (shown until the tasks backend is implemented) ----
