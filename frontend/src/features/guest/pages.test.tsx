@@ -65,6 +65,15 @@ describe('GuestViewPage', () => {
     expect(screen.getByText('Grace')).toBeInTheDocument();
   });
 
+  it('offers sign-in and registration links', async () => {
+    api.view.mockResolvedValue(view);
+    renderGuestView();
+
+    await screen.findByRole('heading', { name: 'Compass' });
+    expect(screen.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/sign-in');
+    expect(screen.getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/register');
+  });
+
   it('says the link has expired for GUEST_LINK_UNAVAILABLE, with no project data', async () => {
     api.view.mockRejectedValue(new ApiError(404, 'GUEST_LINK_UNAVAILABLE', 'This link has expired or is no longer available.'));
     renderGuestView();

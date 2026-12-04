@@ -1,6 +1,6 @@
 // Guest sharing UI. Owner: Ramanjot.
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { ApiError } from '../../api/client';
 import { guestApi } from '../../api/guest';
 import type { CreatedGuestLink, DeadlineStatus, GuestLink, GuestLinkStatus, GuestProjectView, TaskStatus } from '../../api/types';
@@ -271,6 +271,10 @@ export function GuestViewPage() {
       <header className={styles.guestHeader}>
         <span className={styles.brand}>Compass</span>
         <span className={styles.readOnly}>Read-only shared view</span>
+        <nav className={styles.guestAuth} aria-label="Account">
+          <Link to="/sign-in">Sign in</Link>
+          <Link to="/register">Create an account</Link>
+        </nav>
       </header>
 
       <main className={styles.guestMain}>

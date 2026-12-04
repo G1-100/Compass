@@ -161,11 +161,18 @@
 .unavailable p { margin: 0; }
 
 @media (max-width: 640px) {
-  .guestHeader { padding: 12px 16px; }
+  .guestHeader { padding: 12px 16px; flex-wrap: wrap; }
   .guestMain { padding: 16px; }
   .hero { padding: 18px 16px; }
   .panel { padding: 16px; }
   .createForm .primaryButton { margin-top: 0; }
   .table th:nth-child(2),
   .table td:nth-child(2) { display: none; }
+}
+
+.guestAuth {
+  display: flex;
+  gap: 16px;
+  margin-left: auto;
+  font-size: 14px;
 }
