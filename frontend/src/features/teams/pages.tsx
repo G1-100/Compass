@@ -3287,7 +3287,206 @@ export function DashboardPage() {
   );
 }
 
+/** Inline editor: no modal focus trap or backdrop dismissal is needed. */
+function DashboardProjectEditor({ project, onSaved, onCancel }: {
+  project: Project;
+  onSaved: (project: Project, wasSaved?: boolean) => void;
+  onCancel: () => void;
+}) {
+  const [baseline, setBaseline] = useState(project);
+  const [name, setName] = useState(project.name);
+  const [description, setDescription] = useState(project.description ?? '');
+  const [targetDate, setTargetDate] = useState(project.targetDate ?? '');
+  const [status, setStatus] = useState<ProjectStatus>(project.status);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [fields, setFields] = useState<Record<string, string>>({});
+  const [reviewRequired, setReviewRequired] = useState(false);
+  const [latest, setLatest] = useState<Project | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const lock = useRef(false);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (lock.current || reviewRequired || blocked) return;
+
+    const errors: Record<string, string> = {};
+    const trimmedName = name.trim();
+    const trimmedDescription = description.trim();
+    if (!trimmedName) errors.name = 'Project name is required.';
+    else if (Array.from(trimmedName).length > 100) errors.name = 'Use at most 100 characters.';
+    if (Array.from(trimmedDescription).length > 2000) errors.description = 'Use at most 2000 characters.';
+    if (baseline.targetDate !== null && !targetDate) {
+      errors.targetDate = 'An existing target date cannot be cleared with the current API.';
+    }
+    setFields(errors);
+    setError('');
+    if (Object.keys(errors).length > 0) return;
+
+    lock.current = true;
+    setBusy(true);
+    try {
+      const updated = await projectsApi.update(project.projectId, {
+        name: trimmedName,
+        description: trimmedDescription,
+        // Omit an unchanged date, including an existing past date.
+        targetDate: targetDate && targetDate !== baseline.targetDate ? targetDate : undefined,
+        status,
+        version: baseline.version,
+      });
+      if (updated.projectId !== project.projectId) {
+        throw new Error('Unexpected project response. Reload this page before trying again.');
+      }
+      if (mounted.current) onSaved(updated);
+    } catch (saveError: unknown) {
+      if (!mounted.current) return;
+      if (saveError instanceof ApiError) {
+        setFields(saveError.fields);
+        if (saveError.isVersionConflict || saveError.code === 'INVALID_STATE') {
+          setReviewRequired(true);
+          setLatest(null);
+          setError('The saved project changed or is no longer editable. Load and review its latest details before saving again. Your entries are preserved.');
+        } else if (saveError.code === 'TIMEOUT' || saveError.code === 'NETWORK') {
+          setReviewRequired(true);
+          setLatest(null);
+          setError('Your change may already have been saved. Load and review the latest project before deciding whether to save again.');
+        } else {
+          if (['FORBIDDEN', 'NOT_FOUND', 'UNAUTHENTICATED'].includes(saveError.code)) setBlocked(true);
+          setError(saveError.message);
+        }
+      } else {
+        // An unexpected response may follow a committed write too.
+        setReviewRequired(true);
+        setLatest(null);
+        setError(saveError instanceof Error ? saveError.message : 'Could not save. Review the latest project before retrying.');
+      }
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  async function loadLatest() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await projectsApi.get(project.projectId);
+      if (saved.projectId !== project.projectId) throw new Error('Unexpected project response.');
+      if (!mounted.current) return;
+      setLatest(saved);
+      if (saved.archivedAt !== null) {
+        setBlocked(true);
+        setError('This project is now archived and cannot be edited.');
+      }
+    } catch (loadError: unknown) {
+      if (!mounted.current) return;
+      if (loadError instanceof ApiError && ['FORBIDDEN', 'NOT_FOUND', 'UNAUTHENTICATED'].includes(loadError.code)) setBlocked(true);
+      setError(loadError instanceof Error ? loadError.message : 'Could not load the latest project.');
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  function fieldError(field: string) {
+    return fields[field] ? <p id={`project-edit-${field}-error`} className={styles.error}>{fields[field]}</p> : null;
+  }
+
+  return (
+    <section className={dashboardStyles.panel} aria-labelledby="project-edit-title" aria-busy={busy}>
+      <h2 id="project-edit-title">Edit project</h2>
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {Object.keys(fields).length > 0 && <p role="alert">Review the field errors below.</p>}
+      {fields.version && <p role="alert">{fields.version}</p>}
+
+      {reviewRequired && (
+        <div>
+          <button type="button" disabled={busy} onClick={() => void loadLatest()}>
+            {busy ? 'Loading...' : 'Load latest project'}
+          </button>
+          {latest && (
+            <section aria-label="Latest saved project">
+              <h3>Latest saved details — version {latest.version}</h3>
+              <dl>
+                <dt>Name</dt><dd>{latest.name}</dd>
+                <dt>Description</dt><dd>{latest.description || 'No description'}</dd>
+                <dt>Target date</dt><dd>{latest.targetDate || 'No target date'}</dd>
+                <dt>Status</dt><dd>{latest.status.replace(/_/g, ' ').toLowerCase()}</dd>
+                <dt>Archived</dt><dd>{latest.archivedAt === null ? 'No' : 'Yes'}</dd>
+              </dl>
+              {!blocked && latest.archivedAt === null && (
+                <button type="button" disabled={busy} onClick={() => {
+                  setBaseline(latest);
+                  setReviewRequired(false);
+                  setLatest(null);
+                  setFields({});
+                  setError('Latest version selected. Your entries are unchanged; review every field before saving.');
+                }}>
+                  I reviewed the latest version; keep my entries
+                </button>
+              )}
+              <button type="button" disabled={busy} onClick={() => onSaved(latest, false)}>
+                Discard my entries and display latest project
+              </button>
+            </section>
+          )}
+        </div>
+      )}
+
+      <form onSubmit={save}>
+        <fieldset disabled={busy || blocked}>
+          <legend>Project details</legend>
+          <div>
+            <label htmlFor="project-edit-name">Project name</label><br />
+            <input id="project-edit-name" value={name} onChange={e => setName(e.target.value)} required
+              aria-invalid={Boolean(fields.name)} aria-describedby={fields.name ? 'project-edit-name-error' : undefined} />
+            {fieldError('name')}
+          </div>
+          <div>
+            <label htmlFor="project-edit-description">Description</label><br />
+            <textarea id="project-edit-description" rows={4} value={description} onChange={e => setDescription(e.target.value)}
+              aria-invalid={Boolean(fields.description)} aria-describedby={fields.description ? 'project-edit-description-error' : undefined} />
+            {fieldError('description')}
+          </div>
+          <p>
+            <label htmlFor="project-edit-targetDate">Target date</label><br />
+            <input id="project-edit-targetDate" type="date" value={targetDate} onChange={e => setTargetDate(e.target.value)}
+              required={baseline.targetDate !== null} aria-invalid={Boolean(fields.targetDate)}
+              aria-describedby="project-edit-date-help" />
+          </p>
+          <p id="project-edit-date-help">An existing target date cannot be cleared. Changed dates must meet the server's date rules.</p>
+          {fieldError('targetDate')}
+          <div>
+            <label htmlFor="project-edit-status">Status</label><br />
+            <select id="project-edit-status" value={status} onChange={e => setStatus(e.target.value as ProjectStatus)}
+              aria-invalid={Boolean(fields.status)} aria-describedby={fields.status ? 'project-edit-status-error' : undefined}>
+              <option value="PLANNING">Planning</option>
+              <option value="ACTIVE">Active</option>
+              <option value="ON_HOLD">On hold</option>
+              <option value="COMPLETED">Completed</option>
+            </select>
+            {fieldError('status')}
+          </div>
+        </fieldset>
+        <button type="submit" disabled={busy || blocked || reviewRequired}>{busy ? 'Working...' : 'Save project'}</button>{' '}
+        <button type="button" disabled={busy} onClick={onCancel}>Cancel</button>
+      </form>
+    </section>
+  );
+}
+
 function DashboardContent({ projectId }: { projectId: number }) {
+  const { me } = useAuth();
+  const [editingProject, setEditingProject] = useState(false);
+  const [projectNotice, setProjectNotice] = useState('');
   const [dashboard, setDashboard] =
     useState<DashboardView | null>(null);
 
@@ -3400,6 +3599,10 @@ function DashboardContent({ projectId }: { projectId: number }) {
   }
 
   const project = dashboard.project;
+  const canEditProject = project.archivedAt === null && (
+    me?.user.systemRole === 'SYSTEM_ADMIN' ||
+    me?.teams?.some(team => team.teamId === project.teamId && team.role === 'LEAD')
+  );
 
   const statusLabels: Record<ProjectStatus, string> = {
     PLANNING: 'Planning',
@@ -3437,6 +3640,16 @@ function DashboardContent({ projectId }: { projectId: number }) {
 
         <h1>{project.name}</h1>
 
+        {projectNotice && <p role="status">{projectNotice}</p>}
+        {canEditProject && !editingProject && (
+          <button type="button" onClick={() => {
+            setProjectNotice('');
+            setEditingProject(true);
+          }}>
+            Edit project
+          </button>
+        )}
+
         <p>{project.description || 'No project description.'}</p>
 
         <dl className={dashboardStyles.details}>
@@ -3469,6 +3682,18 @@ function DashboardContent({ projectId }: { projectId: number }) {
           </p>
         )}
       </header>
+
+      {editingProject && canEditProject && (
+        <DashboardProjectEditor
+          project={project}
+          onCancel={() => setEditingProject(false)}
+          onSaved={(updated, wasSaved = true) => {
+            setDashboard(current => current ? { ...current, project: updated } : current);
+            setEditingProject(false);
+            setProjectNotice(wasSaved ? 'Project updated successfully.' : 'Latest project details loaded. Your edits were discarded.');
+          }}
+        />
+      )}
 
       <nav 
         className={dashboardStyles.navigation}
