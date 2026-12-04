@@ -6,7 +6,7 @@
  * - Aborts after 15 seconds with ApiError code "TIMEOUT" (show "Connection problem, try again").
  * - Non-2xx responses throw ApiError with the server's error code, message, field errors and,
  *   for 409 VERSION_CONFLICT, the latest saved record in `current`.
- * - 401 calls the registered onUnauthenticated handler (AuthContext sends the user to Sign In).
+ * - A 401 for the current session calls the registered onUnauthenticated handler.
  */
 
 export const REQUEST_TIMEOUT_MS = 15_000;
@@ -45,11 +45,17 @@ export class ApiError extends Error {
 }
 
 let onUnauthenticated: (() => void) | null = null;
+let sessionVersion = 0;
 const DEV_USER_STORAGE_KEY = 'compass.devUserId';
 
-/** AuthContext registers this so any 401 sends the user back to Sign In. */
+/** AuthContext registers this so a 401 for the current session sends the user back to Sign In. */
 export function setUnauthenticatedHandler(handler: (() => void) | null) {
   onUnauthenticated = handler;
+}
+
+/** Requests sent before signing in or out belong to the previous session. */
+export function advanceSessionVersion() {
+  sessionVersion += 1;
 }
 
 export function getDevUserId(): string | undefined {
@@ -78,6 +84,7 @@ export function buildUrl(path: string, query?: Query): string {
 }
 
 export async function request<T>(method: Method, path: string, body?: unknown, query?: Query): Promise<T> {
+  const requestSessionVersion = sessionVersion;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -110,7 +117,7 @@ export async function request<T>(method: Method, path: string, body?: unknown, q
   if (!response.ok) {
     const err = data?.error ?? {};
     const retry = response.headers.get('Retry-After');
-    if (response.status === 401) onUnauthenticated?.();
+    if (response.status === 401 && requestSessionVersion === sessionVersion) onUnauthenticated?.();
     throw new ApiError(
       response.status,
       (err.code as ErrorCode) ?? 'SERVER_ERROR',

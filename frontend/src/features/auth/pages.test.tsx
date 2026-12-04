@@ -1,10 +1,12 @@
-import { within, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, within, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authApi } from '../../api/auth';
-import { ApiError } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import type { MeResponse } from '../../api/types';
 import { AuthProvider } from '../../auth/AuthContext';
+import { RequireAuth } from '../../auth/RequireAuth';
 import { SignInPage, lockoutMessage } from './pages';
 
 const me: MeResponse = {
@@ -31,7 +33,11 @@ function fillAndSubmit() {
   fireEvent.click(screen.getByRole('button', { name: 'Sign in' }));
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
 
 describe('SignInPage', () => {
   it('signs in and goes to the teams page', async () => {
@@ -41,6 +47,63 @@ describe('SignInPage', () => {
     fillAndSubmit();
     expect(await screen.findByText('Teams page')).toBeInTheDocument();
     expect(login).toHaveBeenCalledWith({ email: 'lead@usc.edu', password: 'Password1' });
+  });
+
+  it('opens the teams page on the first Google sign-in while a startup session check is pending', async () => {
+    type AccountsId = NonNullable<Window['google']>['accounts']['id'];
+    const initialize = vi.fn<AccountsId['initialize']>();
+    const renderButton = vi.fn<AccountsId['renderButton']>();
+    vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'test-client');
+    vi.stubEnv('VITE_DEV_USER_ID', '');
+    vi.stubGlobal('google', { accounts: { id: { initialize, renderButton } } });
+
+    const pendingSessionChecks: Array<(response: Response) => void> = [];
+    const unauthorized = () => Response.json(
+      { error: { code: 'UNAUTHENTICATED', message: 'Please sign in.' } },
+      { status: 401 },
+    );
+    const fetchMock = vi.fn((path: string) => {
+      if (path === '/api/auth/me') {
+        return new Promise<Response>((resolve) => {
+          pendingSessionChecks.push(resolve);
+        });
+      }
+      return Promise.resolve(path === '/api/auth/google' ? Response.json(me) : unauthorized());
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(
+      <StrictMode>
+        <AuthProvider>
+          <MemoryRouter initialEntries={['/sign-in']}>
+            <Routes>
+              <Route path="/sign-in" element={<SignInPage />} />
+              <Route path="/teams" element={<RequireAuth><p>Teams page</p></RequireAuth>} />
+            </Routes>
+          </MemoryRouter>
+        </AuthProvider>
+      </StrictMode>,
+    );
+    await waitFor(() => expect(renderButton).toHaveBeenCalled());
+    expect(pendingSessionChecks.length).toBeGreaterThan(0);
+
+    const googleCallback = initialize.mock.calls[0]![0].callback;
+    await act(async () => googleCallback({ credential: 'test-google-credential' }));
+    expect(screen.getByText('Teams page')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/auth/google', expect.objectContaining({
+      method: 'POST',
+      body: JSON.stringify({ credential: 'test-google-credential' }),
+    }));
+
+    await act(async () => {
+      for (const resolve of pendingSessionChecks) resolve(unauthorized());
+    });
+    expect(screen.getByText('Teams page')).toBeInTheDocument();
+
+    await act(async () => {
+      await expect(api.get('/api/teams')).rejects.toMatchObject({ status: 401 });
+    });
+    expect(screen.getByRole('heading', { name: 'Sign in to Compass' })).toBeInTheDocument();
   });
 
   it('shows the generic message on 401', async () => {
