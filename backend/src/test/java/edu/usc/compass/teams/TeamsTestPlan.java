@@ -698,9 +698,110 @@ class TeamsTestPlan {
         }
     }
 
-    @Disabled("Requires isolated test database")
     @Test
-    void unit8_deletingTeamRemovesOnlyItsRecords() {}
+    void unit8_deletingTeamRemovesOnlyItsRecords() throws Exception {
+        try (Database realDb = TestDatabase.open()) {
+            RollbackSeed teamA = seedRollbackFixture(realDb);
+    
+            try {
+                RollbackSeed teamB = seedRollbackFixture(realDb);
+    
+                try {
+                    List<String> queriesA =
+                            seedDeletionRecords(realDb, teamA);
+    
+                    List<String> queriesB =
+                            seedDeletionRecords(realDb, teamB);
+    
+                    // Capture actual rows, not just counts, so changes to
+                    // Team B's existing data are detected too.
+                    List<String> beforeB =
+                            readDeletionRecords(realDb, queriesB);
+    
+                    assertEquals(
+                            queriesB.size(),
+                            beforeB.size()
+                    );
+    
+                    // Ensure every expected fixture row really exists.
+                    assertTrue(
+                            beforeB.stream().allMatch(row -> row != null),
+                            "All Team B fixture records must exist."
+                    );
+    
+                    List<String> beforeA =
+                            readDeletionRecords(realDb, queriesA);
+    
+                    assertTrue(
+                            beforeA.stream().allMatch(row -> row != null),
+                            "All Team A fixture records must exist."
+                    );
+    
+                    AuthContext actor = mock(AuthContext.class);
+    
+                    when(actor.userId())
+                            .thenReturn(teamA.actorUserId());
+    
+                    when(actor.roleIn(teamA.teamId()))
+                            .thenReturn(Optional.of(TeamRole.LEAD));
+    
+                    TeamService service = new TeamService(
+                            realDb,
+                            new TeamDao(),
+                            new MembershipDao(),
+                            new PermissionService()
+                    );
+    
+                    // Exercise the actual service and PostgreSQL cascades.
+                    service.deleteTeam(actor, teamA.teamId());
+    
+                    List<String> afterA =
+                            readDeletionRecords(realDb, queriesA);
+    
+                    assertTrue(
+                            afterA.stream().allMatch(row -> row == null),
+                            "Team A and all seeded dependent rows must be deleted."
+                    );
+    
+                    assertEquals(
+                            beforeB,
+                            readDeletionRecords(realDb, queriesB),
+                            "Deleting Team A must not change Team B's records."
+                    );
+    
+                    // Team deletion must not delete its users.
+                    realDb.withConnection(c -> {
+                        for (long userId : new long[] {
+                                teamA.actorUserId(),
+                                teamA.targetUserId(),
+                                teamB.actorUserId(),
+                                teamB.targetUserId()
+                        }) {
+                            try (PreparedStatement ps = c.prepareStatement(
+                                    "SELECT user_id FROM users WHERE user_id = ?"
+                            )) {
+                                ps.setLong(1, userId);
+    
+                                try (ResultSet rs = ps.executeQuery()) {
+                                    assertTrue(
+                                            rs.next(),
+                                            "Team deletion must preserve user " + userId
+                                    );
+                                }
+                            }
+                        }
+    
+                        return null;
+                    });
+                } finally {
+                    cleanupRollbackFixture(realDb, teamB);
+                }
+            } finally {
+                // Safe even though Team A was already deleted.
+                cleanupRollbackFixture(realDb, teamA);
+            }
+        }
+    }
 
     @Test
     void unit9_invitationExpiryBoundary() {
@@ -1344,5 +1445,242 @@ class TeamsTestPlan {
                 return work.run(connection);
             }).when(db).inTransaction(any());
         }
+    }
+
+    /**
+     * Adds representative direct and nested team dependencies.
+     * Returns SELECT statements targeting only this fixture's rows.
+     */
+    private static List<String> seedDeletionRecords(
+            Database db,
+            RollbackSeed seed
+    ) {
+        return db.inTransaction(c -> {
+            long teamId = seed.teamId();
+            long actorId = seed.actorUserId();
+    
+            long invitationId = insertDeletionRecord(
+                    c,
+                    """
+                    INSERT INTO team_invitations (
+                        team_id, invitee_email, role, invited_by, expires_at
+                    )
+                    VALUES (?, ?, 'MEMBER', ?, now() + interval '7 days')
+                    RETURNING invitation_id
+                    """,
+                    teamId,
+                    "delete-test-" + UUID.randomUUID() + "@example.test",
+                    actorId
+            );
+    
+            long projectId = insertDeletionRecord(
+                    c,
+                    """
+                    INSERT INTO projects (
+                        team_id, name, created_by
+                    )
+                    VALUES (?, 'Deletion Test Project', ?)
+                    RETURNING project_id
+                    """,
+                    teamId,
+                    actorId
+            );
+    
+            long taskId = insertDeletionRecord(
+                    c,
+                    """
+                    INSERT INTO tasks (
+                        project_id, title, effort, created_by
+                    )
+                    VALUES (?, 'Deletion Test Task', 'MODERATE', ?)
+                    RETURNING task_id
+                    """,
+                    projectId,
+                    actorId
+            );
+    
+            try (PreparedStatement ps = c.prepareStatement(
+                    """
+                    INSERT INTO task_assignees (task_id, user_id)
+                    VALUES (?, ?)
+                    """
+            )) {
+                ps.setLong(1, taskId);
+                ps.setLong(2, seed.targetUserId());
+                ps.executeUpdate();
+            }
+    
+            long commentId = insertDeletionRecord(
+                    c,
+                    """
+                    INSERT INTO task_comments (
+                        task_id, author_id, comment_text
+                    )
+                    VALUES (?, ?, 'Preserve or delete with its own task')
+                    RETURNING comment_id
+                    """,
+                    taskId,
+                    actorId
+            );
+    
+            long milestoneId = insertDeletionRecord(
+                    c,
+                    """
+                    INSERT INTO milestones (
+                        project_id, name, target_date
+                    )
+                    VALUES (?, 'Deletion Test Milestone', DATE '2027-01-15')
+                    RETURNING milestone_id
+                    """,
+                    projectId
+            );
+    
+            try (PreparedStatement ps = c.prepareStatement(
+                    """
+                    INSERT INTO milestone_tasks (milestone_id, task_id)
+                    VALUES (?, ?)
+                    """
+            )) {
+                ps.setLong(1, milestoneId);
+                ps.setLong(2, taskId);
+                ps.executeUpdate();
+            }
+    
+            long checkinId = insertDeletionRecord(
+                    c,
+                    """
+                    INSERT INTO checkins (
+                        team_id, description, scheduled_at, created_by
+                    )
+                    VALUES (?, 'Deletion Test Check-in',
+                            TIMESTAMPTZ '2027-01-10 12:00:00+00', ?)
+                    RETURNING checkin_id
+                    """,
+                    teamId,
+                    actorId
+            );
+    
+            long guestLinkId = insertDeletionRecord(
+                    c,
+                    """
+                    INSERT INTO guest_links (
+                        project_id, token_hash, created_by
+                    )
+                    VALUES (?, ?, ?)
+                    RETURNING link_id
+                    """,
+                    projectId,
+                    "test-hash-" + UUID.randomUUID(),
+                    actorId
+            );
+    
+            long auditId = insertDeletionRecord(
+                    c,
+                    """
+                    INSERT INTO audit_log (
+                        team_id, actor_user_id, target_user_id,
+                        event_type, details
+                    )
+                    VALUES (?, ?, ?, 'ROLE_CHANGED', 'Deletion test audit')
+                    RETURNING audit_id
+                    """,
+                    teamId,
+                    actorId,
+                    seed.targetUserId()
+            );
+    
+            // These queries contain only generated numeric IDs.
+            // They never contain user-provided SQL fragments.
+            return List.of(
+                    "SELECT * FROM teams WHERE team_id = " + teamId,
+    
+                    "SELECT * FROM team_memberships WHERE team_id = "
+                            + teamId + " AND user_id = " + actorId,
+    
+                    "SELECT * FROM team_memberships WHERE membership_id = "
+                            + seed.targetMembershipId(),
+    
+                    "SELECT * FROM team_invitations WHERE invitation_id = "
+                            + invitationId,
+    
+                    "SELECT * FROM projects WHERE project_id = " + projectId,
+    
+                    "SELECT * FROM tasks WHERE task_id = " + taskId,
+    
+                    "SELECT * FROM task_assignees WHERE task_id = "
+                            + taskId + " AND user_id = " + seed.targetUserId(),
+    
+                    "SELECT * FROM task_comments WHERE comment_id = "
+                            + commentId,
+    
+                    "SELECT * FROM milestones WHERE milestone_id = "
+                            + milestoneId,
+    
+                    "SELECT * FROM milestone_tasks WHERE milestone_id = "
+                            + milestoneId + " AND task_id = " + taskId,
+    
+                    "SELECT * FROM checkins WHERE checkin_id = " + checkinId,
+    
+                    "SELECT * FROM guest_links WHERE link_id = " + guestLinkId,
+    
+                    "SELECT * FROM audit_log WHERE audit_id = " + auditId
+            );
+        });
+    }
+    
+    /** Executes a fixture INSERT and returns its generated ID. */
+    private static long insertDeletionRecord(
+            Connection c,
+            String sql,
+            Object... values
+    ) throws SQLException {
+        try (PreparedStatement ps = c.prepareStatement(sql)) {
+            for (int i = 0; i < values.length; i++) {
+                ps.setObject(i + 1, values[i]);
+            }
+    
+            try (ResultSet rs = ps.executeQuery()) {
+                if (!rs.next()) {
+                    throw new SQLException(
+                            "Creating a deletion-test record returned no ID."
+                    );
+                }
+    
+                return rs.getLong(1);
+            }
+        }
+    }
+    
+    /**
+     * Reads each targeted row as JSON text.
+     * A missing row is represented by null.
+     */
+    private static List<String> readDeletionRecords(
+            Database db,
+            List<String> queries
+    ) {
+        return db.withConnection(c -> {
+            List<String> rows = new java.util.ArrayList<>();
+    
+            for (String query : queries) {
+                String sql =
+                        "SELECT row_to_json(fixture_row)::text FROM ("
+                                + query
+                                + ") AS fixture_row";
+    
+                try (PreparedStatement ps = c.prepareStatement(sql);
+                     ResultSet rs = ps.executeQuery()) {
+    
+                    rows.add(rs.next() ? rs.getString(1) : null);
+    
+                    assertFalse(
+                            rs.next(),
+                            "Each fixture query must identify at most one row."
+                    );
+                }
+            }
+    
+            return rows;
+        });
     }
 }
