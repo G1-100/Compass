@@ -166,7 +166,14 @@ public final class AppContext implements AutoCloseable {
                 new MilestoneService(db, milestoneDao, new MilestoneProgressCalculator(), projectService, clock);
 
         // ---- Dashboard (Solomon) ----
-        DashboardService dashboard = new DashboardService(db, projectService, taskDao, milestoneService, clock);
+        DashboardService dashboard = new DashboardService(
+                db,
+                projectService,
+                taskDao,
+                milestoneService,
+                clock,
+                membershipDao
+        );
 
         // ---- Check-ins (Graham) ----
         CheckinService checkinService = new CheckinService(db, checkinDao, permissions, notificationService,
