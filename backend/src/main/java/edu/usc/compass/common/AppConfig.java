@@ -31,11 +31,18 @@ public record AppConfig(
     }
 
     public static AppConfig from(Map<String, String> env) {
+        String smtpHost = env.getOrDefault("SMTP_HOST", "localhost");
+        int smtpPort = Integer.parseInt(env.getOrDefault("SMTP_PORT", "1025"));
+        // Render Free blocks 465 and 587. Resend also accepts authenticated STARTTLS on 2587.
+        if (Boolean.parseBoolean(env.get("RENDER")) && "smtp.resend.com".equalsIgnoreCase(smtpHost)
+                && (smtpPort == 465 || smtpPort == 587)) {
+            smtpPort = 2587;
+        }
         return new AppConfig(
                 env.get("SUPABASE_DB_URL"),
                 env.get("GOOGLE_CLIENT_ID"),
-                env.getOrDefault("SMTP_HOST", "localhost"),
-                Integer.parseInt(env.getOrDefault("SMTP_PORT", "1025")),   // Mailpit default
+                smtpHost,
+                smtpPort,
                 env.get("SMTP_USERNAME"),
                 env.get("SMTP_PASSWORD"),
                 env.getOrDefault("EMAIL_FROM", "Compass <no-reply@compass.local>"),

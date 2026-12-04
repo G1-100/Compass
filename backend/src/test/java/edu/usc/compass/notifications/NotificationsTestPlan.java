@@ -301,6 +301,20 @@ class NotificationsTestPlan {
     }
 
     @Test
+    void resendUsesAuthenticatedStartTlsOnRenderCompatiblePort() {
+        for (String port : List.of("465", "587")) {
+            AppConfig config = AppConfig.from(Map.of("RENDER", "true", "SMTP_HOST", "smtp.resend.com",
+                    "SMTP_PORT", port, "SMTP_USERNAME", "resend", "SMTP_PASSWORD", "secret"));
+
+            var properties = new SmtpMailer(config).session().getProperties();
+            assertEquals("2587", properties.get("mail.smtp.port"));
+            assertEquals("true", properties.get("mail.smtp.auth"));
+            assertEquals("true", properties.get("mail.smtp.starttls.required"));
+            assertEquals("true", properties.get("mail.smtp.ssl.checkserveridentity"));
+        }
+    }
+
+    @Test
     void smtpMailerDeliversToAPlainSmtpServer() throws Exception {
         try (ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
             CompletableFuture<List<String>> received = CompletableFuture.supplyAsync(() -> serveOneMessage(server));
