@@ -27,6 +27,14 @@ import type {
 import { useAuth } from '../../auth/AuthContext';
 import { DashboardPage } from './pages';
 
+// The lead-only panels have their own API calls and tests; stub them here.
+vi.mock('../workload/pages', () => ({
+  WorkloadPanel: () => <section aria-label="Workload panel" />,
+}));
+vi.mock('../guest/pages', () => ({
+  GuestLinksPanel: () => <section aria-label="Guest links panel" />,
+}));
+
 vi.mock('../../api/projects', () => ({
   projectsApi: {
     dashboard: vi.fn(),

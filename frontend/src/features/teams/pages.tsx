@@ -7,6 +7,8 @@ import { projectsApi } from '../../api/projects';
 import { teamsApi } from '../../api/teams';
 import { authApi } from '../../api/auth';
 import { useAuth } from '../../auth/AuthContext';
+import { GuestLinksPanel } from '../guest/pages';
+import { WorkloadPanel } from '../workload/pages';
 import type {
   AuditEvent,
   DashboardView,
@@ -3744,10 +3746,10 @@ function DashboardContent({ projectId }: { projectId: number }) {
   }
 
   const project = dashboard.project;
-  const canEditProject = project.archivedAt === null && (
+  const isProjectLead =
     me?.user.systemRole === 'SYSTEM_ADMIN' ||
-    me?.teams?.some(team => team.teamId === project.teamId && team.role === 'LEAD')
-  );
+    me?.teams?.some(team => team.teamId === project.teamId && team.role === 'LEAD') === true;
+  const canEditProject = project.archivedAt === null && isProjectLead;
 
   const statusLabels: Record<ProjectStatus, string> = {
     PLANNING: 'Planning',
@@ -4090,6 +4092,17 @@ function DashboardContent({ projectId }: { projectId: number }) {
             </ul>
           )}
         </section>
+
+        {isProjectLead && (
+          <>
+            <div className={dashboardStyles.panel}>
+              <WorkloadPanel projectId={projectId} />
+            </div>
+            <div className={dashboardStyles.panel}>
+              <GuestLinksPanel projectId={projectId} />
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

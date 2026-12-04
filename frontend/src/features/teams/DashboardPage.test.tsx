@@ -7,20 +7,26 @@ import { projectsApi } from '../../api/projects';
 import type { DashboardView, Task } from '../../api/types';
 import { DashboardPage } from './pages';
 
+// The lead-only panels have their own API calls and tests; stub them here.
+vi.mock('../workload/pages', () => ({
+  WorkloadPanel: () => <section aria-label="Workload panel" />,
+}));
+vi.mock('../guest/pages', () => ({
+  GuestLinksPanel: () => <section aria-label="Guest links panel" />,
+}));
+
 vi.mock('../../api/projects', () => ({
   projectsApi: {
     dashboard: vi.fn(),
   },
 }));
 
+const auth = vi.hoisted(() => ({
+  me: { user: { userId: 2 } } as Record<string, unknown>,
+}));
+
 vi.mock('../../auth/AuthContext', () => ({
-  useAuth: () => ({
-    me: {
-      user: {
-        userId: 2,
-      },
-    },
-  }),
+  useAuth: () => ({ me: auth.me }),
 }));
 
 const dashboardMock = vi.mocked(projectsApi.dashboard);
@@ -134,6 +140,25 @@ function renderDashboard(path = '/projects/12') {
 describe('DashboardPage', () => {
   beforeEach(() => {
     dashboardMock.mockReset();
+    auth.me = { user: { userId: 2 } };
+  });
+
+  it('shows the workload and guest link panels to team leads only', async () => {
+    dashboardMock.mockResolvedValue(makeDashboard());
+    renderDashboard();
+    await screen.findByRole('heading', { level: 1, name: 'Compass' });
+    expect(screen.queryByRole('region', { name: 'Workload panel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Guest links panel' })).not.toBeInTheDocument();
+    cleanup();
+
+    auth.me = {
+      user: { userId: 2, systemRole: 'USER' },
+      teams: [{ teamId: 5, teamName: 'Team', role: 'LEAD' }],
+    };
+    renderDashboard();
+    await screen.findByRole('heading', { level: 1, name: 'Compass' });
+    expect(screen.getByRole('region', { name: 'Workload panel' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Guest links panel' })).toBeInTheDocument();
   });
 
   afterEach(() => {
