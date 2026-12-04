@@ -3786,7 +3786,7 @@ function DashboardContent({ projectId }: { projectId: number }) {
         <h1>{project.name}</h1>
 
         {projectNotice && <p role="status">{projectNotice}</p>}
-        {canEditProject && !editingProject && (
+        {canEditProject && !editingProject && !archiveActive && (
           <button type="button" onClick={() => {
             setProjectNotice('');
             setEditingProject(true);
