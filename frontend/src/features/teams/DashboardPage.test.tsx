@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router';
 
@@ -417,7 +417,7 @@ describe('DashboardPage', () => {
 
     // Use the existing testing-library package; no user-event
     // dependency is required.
-    retryButton.click();
+    fireEvent.click(retryButton);
 
     expect(
       await screen.findByRole('heading', {
