@@ -9,7 +9,9 @@ import { DashboardPage } from './pages';
 
 // The lead-only panels have their own API calls and tests; stub them here.
 vi.mock('../workload/pages', () => ({
-  WorkloadPanel: () => <section aria-label="Workload panel" />,
+  WorkloadPanel: ({ scope }: { scope?: string }) => (
+    <section aria-label={scope === 'mine' ? 'My workload panel' : 'Workload panel'} />
+  ),
 }));
 vi.mock('../guest/pages', () => ({
   GuestLinksPanel: () => <section aria-label="Guest links panel" />,
@@ -121,6 +123,13 @@ function makeDashboard(): DashboardView {
         dueDate: null,
       }),
     ],
+
+    nextCheckin: null,
+    lastCheckin: null,
+    unreadNotifications: 0,
+    openAlerts: null,
+    activityByWeek: [],
+    recentActivity: [],
   };
 }
 
@@ -148,7 +157,9 @@ describe('DashboardPage', () => {
     renderDashboard();
     await screen.findByRole('heading', { level: 1, name: 'Compass' });
     expect(screen.queryByRole('region', { name: 'Workload panel' })).not.toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'My workload panel' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Guest links panel' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Notify team' })).not.toBeInTheDocument();
     cleanup();
 
     auth.me = {
@@ -159,6 +170,56 @@ describe('DashboardPage', () => {
     await screen.findByRole('heading', { level: 1, name: 'Compass' });
     expect(screen.getByRole('region', { name: 'Workload panel' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: 'Guest links panel' })).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: 'Notify team' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'My workload panel' })).not.toBeInTheDocument();
+  });
+
+  it('shows check-in completion, alert counts and weekly activity', async () => {
+    const data = makeDashboard();
+    data.nextCheckin = {
+      checkinId: 40, scheduledAt: '2026-12-08T23:00:00Z', status: 'SCHEDULED', location: 'Leavey',
+      updatesSubmitted: 1, memberCount: 4, submittedByMe: false,
+    };
+    data.lastCheckin = {
+      checkinId: 39, scheduledAt: '2026-12-01T23:00:00Z', status: 'COMPLETED', location: null,
+      updatesSubmitted: 4, memberCount: 4, submittedByMe: true,
+    };
+    data.unreadNotifications = 3;
+    data.openAlerts = 2;
+    data.activityByWeek = [
+      { weekStart: '2026-11-23', entries: 0 },
+      { weekStart: '2026-11-30', entries: 5 },
+    ];
+    data.recentActivity = [{
+      activityId: 9, at: '2026-12-03T18:00:00Z', actorName: 'Alex', activityType: 'STATUS_CHANGED',
+      taskId: 101, taskTitle: 'Build login form', oldValue: 'NOT_STARTED', newValue: 'IN_PROGRESS',
+    }];
+    dashboardMock.mockResolvedValue(data);
+    renderDashboard();
+
+    const checkins = await screen.findByRole('region', { name: 'Check-ins' });
+    expect(within(checkins).getByText('1 of 4 members submitted an update')).toBeInTheDocument();
+    expect(within(checkins).getByText('4 of 4 members submitted an update')).toBeInTheDocument();
+    expect(within(checkins).getByRole('progressbar', { name: 'Next check-in completion' })).toHaveAttribute('value', '25');
+    expect(within(checkins).getByText('You have not submitted an update yet.')).toBeInTheDocument();
+    expect(within(checkins).getByRole('link', { name: 'View check-ins' })).toHaveAttribute('href', '/teams/5/checkins');
+
+    const alerts = screen.getByRole('region', { name: 'Alerts and notifications' });
+    expect(within(alerts).getByText(/3 unread notifications for this project/)).toBeInTheDocument();
+    expect(within(alerts).getByText(/2 open workload alerts/)).toBeInTheDocument();
+
+    const activity = screen.getByRole('region', { name: 'Activity' });
+    expect(within(activity).getByText('5 changes in the last 2 weeks.')).toBeInTheDocument();
+    expect(within(activity).getByText(/Alex changed the status of/)).toBeInTheDocument();
+    expect(within(activity).getByRole('link', { name: 'Build login form' })).toHaveAttribute('href', '/tasks/101');
+  });
+
+  it('hides the alert count from members', async () => {
+    dashboardMock.mockResolvedValue(makeDashboard());
+    renderDashboard();
+    const alerts = await screen.findByRole('region', { name: 'Alerts and notifications' });
+    expect(within(alerts).getByText(/No unread notifications/)).toBeInTheDocument();
+    expect(within(alerts).queryByText(/workload alert/)).not.toBeInTheDocument();
   });
 
   afterEach(() => {

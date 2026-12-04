@@ -322,13 +322,15 @@ class TasksPostgresTest {
         assertEquals(TaskStatus.DONE, done.status());
         assertEquals(List.of("IN_PROGRESS>DONE"), strings(
                 "SELECT old_value || '>' || new_value FROM task_activity WHERE activity_type = 'STATUS_CHANGED'"));
+        assertEquals(List.of("2:TASK_COMPLETED"), notifications(), "finishing a task tells the leads");
         assertTrue(db.withConnection(c -> taskDao.findLastStatusChangeBy(c, 1, 3)).isPresent());
         assertTrue(db.withConnection(c -> taskDao.findActiveAssignments(c, 1)).stream().noneMatch(a -> a.taskId() == 2),
                 "done tasks leave the workload");
 
         Task reopened = tasks.updateStatus(LEAD, 2, new UpdateStatusRequest(TaskStatus.BLOCKED, done.version()));
         assertEquals(TaskStatus.BLOCKED, reopened.status());
-        assertEquals(List.of("3:TASK_STATUS_CHANGED"), notifications(), "the lead's change notifies Alex, not the actor");
+        assertEquals(List.of("2:TASK_COMPLETED", "3:TASK_STATUS_CHANGED"), notifications(),
+                "the lead's change notifies Alex, not the actor");
         assertEquals(reopened.version(), tasks.updateStatus(ALEX, 2,
                 new UpdateStatusRequest(TaskStatus.BLOCKED, reopened.version())).version(), "same status is a no-op");
     }

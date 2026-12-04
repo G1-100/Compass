@@ -107,6 +107,37 @@ export interface DashboardView {
   upcomingDeadlines: Task[];
   milestones: MilestoneView[];
   myTasks: Task[];
+  nextCheckin: CheckinStatusSummary | null;
+  lastCheckin: CheckinStatusSummary | null;
+  unreadNotifications: number;
+  /** null for members: only leads see alerts. */
+  openAlerts: number | null;
+  activityByWeek: ActivityWeek[];
+  recentActivity: ActivityItem[];
+}
+/** Check-in completion: how many current team members have submitted an update. */
+export interface CheckinStatusSummary {
+  checkinId: number;
+  scheduledAt: Instant;
+  status: 'SCHEDULED' | 'COMPLETED' | 'CANCELED';
+  location: string | null;
+  updatesSubmitted: number;
+  memberCount: number;
+  submittedByMe: boolean;
+}
+export interface ActivityWeek {
+  weekStart: LocalDate;
+  entries: number;
+}
+export interface ActivityItem {
+  activityId: number;
+  at: Instant;
+  actorName: string | null;
+  activityType: string;
+  taskId: number | null;
+  taskTitle: string | null;
+  oldValue: string | null;
+  newValue: string | null;
 }
 
 // ---- Tasks (Adam) ----

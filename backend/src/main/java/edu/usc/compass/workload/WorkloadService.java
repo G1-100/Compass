@@ -84,6 +84,20 @@ public class WorkloadService {
     }
 
     /**
+     * GET /api/projects/{projectId}/workload/me. Team member. The caller's own row of the workload calculation.
+     * Reconciles the HLR (every member sees their workload) with the Detailed Design (only leads see the whole
+     * team's workload and alerts): members see their own share and flag, never anyone else's.
+     */
+    public WorkloadResult getMyWorkload(AuthContext ctx, long projectId) {
+        return db.inTransaction(c -> {
+            long teamId = projects.requirePermission(c, ctx, projectId, Permission.VIEW_WORKSPACE);
+            WorkloadResult all = recalculate(c, projectId, teamId);
+            return new WorkloadResult(all.insufficientData(),
+                    all.members().stream().filter(m -> m.userId() == ctx.userId()).toList());
+        });
+    }
+
+    /**
      * SHARED CONTRACT (Adam calls this after task assignments or effort labels change). Recalculates and
      * raises/resolves OVERLOAD and AVAILABLE_CAPACITY alerts inside the caller's transaction.
      */

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { within, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { authApi } from '../../api/auth';
@@ -48,7 +48,9 @@ describe('SignInPage', () => {
     vi.spyOn(authApi, 'login').mockRejectedValue(new ApiError(401, 'UNAUTHENTICATED', 'Incorrect email or password.'));
     renderSignIn();
     fillAndSubmit();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect email or password.');
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Incorrect email or password.');
+    expect(within(alert).getByRole('link', { name: 'Create an account' })).toHaveAttribute('href', '/register');
     await waitFor(() => expect(screen.getByLabelText('Password')).toHaveValue(''));
   });
 

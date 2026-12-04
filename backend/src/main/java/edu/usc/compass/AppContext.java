@@ -30,7 +30,9 @@ import edu.usc.compass.milestones.MilestoneProgressCalculator;
 import edu.usc.compass.milestones.MilestoneService;
 import edu.usc.compass.milestones.dao.MilestoneDao;
 import edu.usc.compass.notifications.EmailQueue;
+import edu.usc.compass.notifications.DeadlineReminderJob;
 import edu.usc.compass.notifications.EmailSenderJob;
+import edu.usc.compass.notifications.dao.DeadlineReminderDao;
 import edu.usc.compass.notifications.LoggingMailer;
 import edu.usc.compass.notifications.Mailer;
 import edu.usc.compass.notifications.NotificationController;
@@ -200,6 +202,7 @@ public final class AppContext implements AutoCloseable {
         Mailer mailer = config.smtpHost().isBlank() ? new LoggingMailer() : new SmtpMailer(config);
         scheduler.register(new EmailSenderJob(db, emailQueueDao, mailer, clock));                       // Raegen
         scheduler.register(new CheckinReminderJob(db, checkinDao, notificationService, clock));          // Graham
+        scheduler.register(new DeadlineReminderJob(db, new DeadlineReminderDao(), notificationService, clock));
         scheduler.register(new RiskDetectionJob(db, workloadDao, drift, lateRisk, alerts, clock, taskDao));        // Liv
     }
 

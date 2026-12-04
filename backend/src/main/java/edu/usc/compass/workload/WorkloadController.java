@@ -21,6 +21,7 @@ public final class WorkloadController {
     public void register(Router r) {
         r.put("/api/projects/{projectId}/availability/me", SIGNED_IN,
                 ctx -> workload.reportAvailability(ctx.auth(), ctx.pathLong("projectId"), ctx.body(ReportAvailabilityRequest.class)));
+        r.get("/api/projects/{projectId}/workload/me", SIGNED_IN, ctx -> workload.getMyWorkload(ctx.auth(), ctx.pathLong("projectId")));
         r.get("/api/projects/{projectId}/workload", SIGNED_IN, ctx -> workload.getWorkload(ctx.auth(), ctx.pathLong("projectId")));
         r.get("/api/projects/{projectId}/alerts", SIGNED_IN, ctx -> alerts.list(ctx.auth(), ctx.pathLong("projectId"),
                 ctx.queryEnum("status", AlertStatus.class).orElse(null)));

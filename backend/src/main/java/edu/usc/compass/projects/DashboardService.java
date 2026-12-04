@@ -4,7 +4,9 @@ import edu.usc.compass.auth.model.AuthContext;
 import edu.usc.compass.common.ApiException;
 import edu.usc.compass.common.db.Database;
 import edu.usc.compass.milestones.MilestoneService;
+import edu.usc.compass.projects.dao.DashboardInsightsDao;
 import edu.usc.compass.projects.model.ProjectModels.DashboardView;
+import edu.usc.compass.teams.model.TeamRole;
 import edu.usc.compass.projects.model.ProjectModels.MemberAssignment;
 import edu.usc.compass.projects.model.ProjectModels.Project;
 import edu.usc.compass.tasks.dao.TaskDao;
@@ -15,6 +17,7 @@ import edu.usc.compass.teams.dao.MembershipDao;
 import edu.usc.compass.teams.model.TeamModels.Membership;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -27,6 +30,10 @@ import java.util.Map;
 public class DashboardService {
 
     private static final int UPCOMING_DEADLINE_DAYS = 7;
+    static final int ACTIVITY_WEEKS = 8;
+    static final int RECENT_ACTIVITY = 8;
+
+    private final DashboardInsightsDao insights = new DashboardInsightsDao();
 
     private static final Comparator<Task> TASK_ORDER =
             Comparator.comparing(
@@ -118,13 +125,23 @@ public class DashboardService {
                     )
                     .toList();
 
+            Instant now = Instant.now(clock);
+            boolean lead = ctx.isSystemAdmin()
+                    || ctx.roleIn(project.teamId()).orElse(null) == TeamRole.LEAD;
+
             return new DashboardView(
                     project,
                     progressPercent,
                     teamAssignments,
                     upcomingDeadlines,
                     milestoneViews,
-                    myTasks
+                    myTasks,
+                    insights.findNextCheckin(c, project.teamId(), ctx.userId(), now).orElse(null),
+                    insights.findLastCheckin(c, project.teamId(), ctx.userId(), now).orElse(null),
+                    insights.countUnreadNotifications(c, projectId, ctx.userId()),
+                    lead ? insights.countOpenAlerts(c, projectId) : null,
+                    insights.activityByWeek(c, projectId, today, ACTIVITY_WEEKS),
+                    insights.recentActivity(c, projectId, RECENT_ACTIVITY)
             );
         });
     }

@@ -90,10 +90,22 @@ public final class RequestContext {
 
     // ---- body ------------------------------------------------------------
 
-    /** Reads the JSON body into a request record. Malformed JSON or unknown fields return 400. */
+    /**
+     * Largest JSON body accepted. The biggest legitimate body (a 5,000-character description of 4-byte emoji)
+     * is about 20 KB, so 1 MB leaves room while stopping oversized bodies before they fill memory (Stress 18).
+     */
+    public static final int MAX_BODY_BYTES = 1024 * 1024;
+
+    /** Reads the JSON body into a request record. Malformed JSON, unknown fields or an oversized body return 400. */
     public <T> T body(Class<T> type) {
+        if (request.getContentLengthLong() > MAX_BODY_BYTES) {
+            throw ApiException.badRequest("Request body is too large.");
+        }
         try (InputStream in = request.getInputStream()) {
-            byte[] bytes = in.readAllBytes();
+            byte[] bytes = in.readNBytes(MAX_BODY_BYTES + 1);
+            if (bytes.length > MAX_BODY_BYTES) {
+                throw ApiException.badRequest("Request body is too large.");
+            }
             if (bytes.length == 0) {
                 throw ApiException.badRequest("Request body is required.");
             }

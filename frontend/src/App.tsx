@@ -9,6 +9,7 @@ import { ActivatePage, AdminUsersPage, PasswordResetPage, ProfilePage, RegisterP
 import { CheckinDetailPage, CheckinsPage } from './features/checkins/pages';
 import { GuestViewPage } from './features/guest/pages';
 import { NotificationPreferencesPage, NotificationsPage } from './features/notifications/pages';
+import { ProjectSearchPage } from './features/projects/ProjectSearch';
 import { MilestonesPage, SprintsPage } from './features/sprints/pages';
 import { MyTasksPage, TaskBoardPage, TaskDetailPage } from './features/tasks/pages';
 import { DashboardPage, MyInvitationsPage, TeamMembersPage, TeamPage, TeamsPage } from './features/teams/pages';
@@ -51,6 +52,7 @@ export default function App() {
             <Route path="/projects/:projectId/availability" element={<AvailabilityPage />} />
             <Route path="/tasks/:taskId" element={<TaskDetailPage />} />
             <Route path="/my-tasks" element={<MyTasksPage />} />
+            <Route path="/search" element={<ProjectSearchPage />} />
             <Route path="/notifications" element={<NotificationsPage />} />
             <Route path="/settings/notifications" element={<NotificationPreferencesPage />} />
           </Route>

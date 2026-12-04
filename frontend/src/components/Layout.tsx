@@ -1,6 +1,7 @@
 import { NavLink, Outlet } from 'react-router';
 import { useAuth } from '../auth/AuthContext';
 import { NotificationBell } from '../features/notifications/NotificationBell';
+import { ProjectSearchBox } from '../features/projects/ProjectSearch';
 import styles from './Layout.module.css';
 
 /** App shell for signed-in pages: top nav + page content. Owner: Adam (frontend lead). */
@@ -21,6 +22,7 @@ export function Layout() {
           <NavLink to="/invitations">Invitations</NavLink>
         </nav>
         <div className={styles.topbarRight}>
+          <ProjectSearchBox />
           <NotificationBell />
           <NavLink to="/profile" className={styles.profile}>
             {me?.user.displayName ?? 'Profile'}

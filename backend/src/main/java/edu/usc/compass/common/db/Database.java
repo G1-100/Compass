@@ -30,6 +30,9 @@ public final class Database implements AutoCloseable {
 
     private static final Logger log = LoggerFactory.getLogger(Database.class);
 
+    /** Longest a request waits for a free pooled connection before failing. */
+    public static final java.time.Duration CONNECTION_WAIT = java.time.Duration.ofSeconds(10);
+
     private final HikariDataSource dataSource;
 
     private Database(HikariDataSource dataSource) {
@@ -46,6 +49,9 @@ public final class Database implements AutoCloseable {
         // Tomcat's driver discovery does not scan JDBC drivers inside the WAR.
         hc.setDriverClassName(org.postgresql.Driver.class.getName());
         hc.setMaximumPoolSize(10);
+        // Fail fast when every connection is busy, well inside the frontend's 15 s timeout (Testing Plan
+        // Stress 20), instead of Hikari's default 30 s wait.
+        hc.setConnectionTimeout(CONNECTION_WAIT.toMillis());
         hc.setPoolName("compass");
         return new Database(new HikariDataSource(hc));
     }

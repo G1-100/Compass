@@ -9,6 +9,7 @@ import { authApi } from '../../api/auth';
 import { useAuth } from '../../auth/AuthContext';
 import { GuestLinksPanel } from '../guest/pages';
 import { WorkloadPanel } from '../workload/pages';
+import { ActivityPanel, AlertsSummaryPanel, CheckinCompletionPanel, NotifyTeamPanel } from './DashboardInsights';
 import type {
   AuditEvent,
   DashboardView,
@@ -4093,11 +4094,19 @@ function DashboardContent({ projectId }: { projectId: number }) {
           )}
         </section>
 
+        <CheckinCompletionPanel dashboard={dashboard} />
+        <AlertsSummaryPanel dashboard={dashboard} />
+        <ActivityPanel dashboard={dashboard} />
+
+        <div className={dashboardStyles.panel}>
+          <WorkloadPanel projectId={projectId} scope={isProjectLead ? 'team' : 'mine'} />
+        </div>
+
         {isProjectLead && (
           <>
-            <div className={dashboardStyles.panel}>
-              <WorkloadPanel projectId={projectId} />
-            </div>
+            {project.archivedAt === null && (
+              <NotifyTeamPanel projectId={projectId} members={dashboard.teamAssignments} />
+            )}
             <div className={dashboardStyles.panel}>
               <GuestLinksPanel projectId={projectId} />
             </div>

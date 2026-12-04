@@ -171,3 +171,98 @@
     margin-bottom: 0.75rem;
   }
 }
+
+/* ---- Check-ins, alerts, activity, notify team ---- */
+.insightBlock {
+  margin-bottom: 1rem;
+}
+
+.insightBlock h3 {
+  margin: 0 0 0.25rem;
+  font-size: 1rem;
+}
+
+.insightBlock p {
+  margin: 0.25rem 0;
+}
+
+.insightNote {
+  color: #5b6577;
+  font-size: 0.9rem;
+}
+
+.activityChart {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 6px 0;
+  table-layout: fixed;
+  margin-bottom: 1rem;
+}
+
+.activityChart td {
+  height: 110px;
+  vertical-align: bottom;
+  text-align: center;
+  position: relative;
+}
+
+.activityBar {
+  display: block;
+  min-height: 2px;
+  border-radius: 4px 4px 0 0;
+  background: #3b6fd8;
+}
+
+.activityCount {
+  display: block;
+  font-size: 0.75rem;
+  color: #5b6577;
+}
+
+.activityChart th {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #5b6577;
+  padding-top: 4px;
+  white-space: nowrap;
+}
+
+.notifyForm {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.notifyForm textarea {
+  font: inherit;
+  padding: 0.5rem;
+  border: 1px solid #c9d2dd;
+  border-radius: 0.5rem;
+}
+
+.notifyForm fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.3rem;
+}
+
+.notifyForm legend {
+  font-weight: 600;
+  margin-bottom: 0.3rem;
+}
+
+.notifyMembers {
+  display: grid;
+  gap: 0.2rem;
+  padding-left: 1.4rem;
+}
+
+.notifyForm button {
+  justify-self: start;
+}
+
+.notifyError {
+  color: #b42318;
+  margin: 0;
+}

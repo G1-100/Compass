@@ -81,22 +81,37 @@ const FLAG_CLASS: Record<WorkloadFlag, string> = {
   BALANCED: 'balanced',
 };
 
-/** Embedded in the dashboard for leads. */
-export function WorkloadPanel({ projectId }: { projectId: number }) {
-  const load = useCallback(() => workloadApi.get(projectId), [projectId]);
+/**
+ * Embedded in the dashboard. Leads see the whole team (scope "team"); members see only their own row
+ * (scope "mine"), which reconciles the HLR (members see their workload) with the Detailed Design
+ * (only leads see the team's workload and alerts).
+ */
+export function WorkloadPanel({ projectId, scope = 'team' }: { projectId: number; scope?: 'team' | 'mine' }) {
+  const mine = scope === 'mine';
+  const load = useCallback(() => (mine ? workloadApi.mine(projectId) : workloadApi.get(projectId)), [projectId, mine]);
   const { state, reload } = useLoad<WorkloadResult>(load);
 
   return (
     <section className="wl-panel" aria-labelledby="wl-panel-title">
       <div className="wl-header">
         <div>
-          <h2 id="wl-panel-title">Workload</h2>
-          <p className="muted wl-lead">Each person's share of the open effort, compared with their share of the team's available hours.</p>
+          <h2 id="wl-panel-title">{mine ? 'My workload' : 'Workload'}</h2>
+          <p className="muted wl-lead">
+            {mine
+              ? "Your share of the team's open effort, compared with your share of the team's available hours."
+              : "Each person's share of the open effort, compared with their share of the team's available hours."}
+          </p>
         </div>
         <div className="wl-actions">
-          <Link className="wl-link" to={`/projects/${projectId}/alerts`}>
-            View alerts
-          </Link>
+          {mine ? (
+            <Link className="wl-link" to={`/projects/${projectId}/availability`}>
+              Update availability
+            </Link>
+          ) : (
+            <Link className="wl-link" to={`/projects/${projectId}/alerts`}>
+              View alerts
+            </Link>
+          )}
           <button type="button" className="wl-button" onClick={reload} disabled={state.status === 'loading'}>
             Refresh
           </button>
@@ -105,12 +120,12 @@ export function WorkloadPanel({ projectId }: { projectId: number }) {
 
       {state.status === 'loading' && <p className="muted">Loading workload…</p>}
       {state.status === 'error' && <ErrorBanner message={state.message} onRetry={reload} />}
-      {state.status === 'ready' && <WorkloadBody result={state.data} projectId={projectId} />}
+      {state.status === 'ready' && <WorkloadBody result={state.data} projectId={projectId} mine={mine} />}
     </section>
   );
 }
 
-function WorkloadBody({ result, projectId }: { result: WorkloadResult; projectId: number }) {
+function WorkloadBody({ result, projectId, mine }: { result: WorkloadResult; projectId: number; mine: boolean }) {
   if (result.insufficientData) {
     return (
       <div className="wl-empty">
@@ -128,8 +143,12 @@ function WorkloadBody({ result, projectId }: { result: WorkloadResult; projectId
   if (result.members.length === 0) {
     return (
       <div className="wl-empty">
-        <strong>No team members to show.</strong>
-        <p className="muted">Members appear here once they have assigned tasks or reported their availability.</p>
+        <strong>{mine ? 'Nothing to show for you yet.' : 'No team members to show.'}</strong>
+        <p className="muted">
+          {mine
+            ? 'You appear here once you have assigned tasks or have reported your availability.'
+            : 'Members appear here once they have assigned tasks or reported their availability.'}
+        </p>
       </div>
     );
   }

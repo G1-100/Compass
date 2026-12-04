@@ -191,6 +191,13 @@ public class TaskService {
             notifyAssignees(c, ctx, current, NotificationType.TASK_STATUS_CHANGED,
                     ctx.displayName() + " moved " + TaskInputs.quoted(current.title()) + " to "
                             + label(req.status()) + ".", false);
+            if (req.status() == TaskStatus.DONE) {
+                // Leads hear about finished work (HLR: leads notified when a task is completed).
+                Set<Long> leads = new HashSet<>(taskDao.findTeamLeadIds(c, teamId));
+                leads.removeAll(assigneeIds(current)); // assignees already got the status-change notice
+                notifyUsers(c, ctx, leads, current, NotificationType.TASK_COMPLETED,
+                        ctx.displayName() + " completed " + TaskInputs.quoted(current.title()) + ".", false);
+            }
             // Done tasks stop counting toward workload, so only a move into or out of Done changes it.
             if (current.status() == TaskStatus.DONE || req.status() == TaskStatus.DONE) {
                 workload.onAssignmentsChanged(c, current.projectId());

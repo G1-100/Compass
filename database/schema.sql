@@ -263,6 +263,17 @@ CREATE TABLE checkin_blockers (
 );
 CREATE INDEX idx_blockers_task_unresolved ON checkin_blockers(task_id) WHERE resolved_at IS NULL;
 
+-- One row per (kind, target, user, due date) once a deadline reminder is queued, so DeadlineReminderJob never
+-- sends the same reminder twice. A new due date gets a new row, so moved deadlines are reminded again.
+CREATE TABLE deadline_reminders (
+    kind        TEXT NOT NULL CHECK (kind IN ('TASK_DUE_SOON', 'PROJECT_DEADLINE', 'PROJECT_BEHIND_SCHEDULE')),
+    target_id   BIGINT NOT NULL,          -- task_id or project_id, by kind
+    user_id     BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,
+    due_date    DATE NOT NULL,
+    sent_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (kind, target_id, user_id, due_date)
+);
+
 CREATE TABLE checkin_reminders (
     checkin_id  BIGINT NOT NULL REFERENCES checkins(checkin_id) ON DELETE CASCADE,
     user_id     BIGINT NOT NULL REFERENCES users(user_id) ON DELETE CASCADE,

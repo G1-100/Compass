@@ -81,6 +81,12 @@ export function SignInPage() {
         <div className="error-banner" role="alert">
           {error.message} <Link to={`/activate?email=${encodeURIComponent(email)}`}>Enter your code</Link>
         </div>
+      ) : isCode(error, 'UNAUTHENTICATED') ? (
+        // Same text whether or not the email has an account (Testing Plan BB2), but every failed sign-in
+        // also suggests signing up (HLR), so nothing is revealed either way.
+        <div className="error-banner" role="alert">
+          {error.message} New to Compass? <Link to="/register">Create an account</Link>
+        </div>
       ) : (
         <ErrorBanner error={bannerError(error)} onRetry={() => void submit()} />
       )}

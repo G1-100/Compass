@@ -33,9 +33,11 @@ public class LoginLockoutService {
 
     /**
      * Call BEFORE checking the password. If locked_until is in the future, throw 429 with Retry-After
-     * without checking anything else.
+     * without checking anything else. The row is created first so the FOR UPDATE lock always holds: parallel
+     * attempts for one email then wait for each other instead of all reading "no failures yet" (Stress 4).
      */
     public void checkNotLocked(Connection c, String email, LockoutAction action) {
+        lockoutDao.ensureExists(c, key(email), action, Instant.now(clock));
         Optional<LockoutRow> row = lockoutDao.findForUpdate(c, key(email), action);
         if (row.isEmpty() || row.get().lockedUntil() == null) {
             return;
