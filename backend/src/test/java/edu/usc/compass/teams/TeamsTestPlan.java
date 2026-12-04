@@ -7,10 +7,21 @@ import edu.usc.compass.common.ApiException;
 import edu.usc.compass.common.ErrorCode;
 import edu.usc.compass.common.db.Database;
 import edu.usc.compass.common.db.SqlWork;
+import edu.usc.compass.milestones.MilestoneService;
+import edu.usc.compass.milestones.MilestoneProgressCalculator;
+import edu.usc.compass.milestones.dao.MilestoneDao;
 import edu.usc.compass.notifications.EmailQueue;
 import edu.usc.compass.notifications.NotificationService;
 import edu.usc.compass.notifications.model.NotificationModels.NotificationRequest;
 import edu.usc.compass.notifications.model.NotificationModels.NotificationType;
+import edu.usc.compass.projects.DashboardService;
+import edu.usc.compass.projects.ProjectService;
+import edu.usc.compass.projects.ProjectDtos.UpdateProjectRequest;
+import edu.usc.compass.projects.dao.ProjectDao;
+import edu.usc.compass.projects.model.ProjectModels.Project;
+import edu.usc.compass.projects.model.ProjectModels.DashboardView;
+import edu.usc.compass.tasks.dao.TaskDao;
+import edu.usc.compass.tasks.model.TaskModels.Task;
 import edu.usc.compass.teams.TeamDtos.CreateTeamRequest;
 import edu.usc.compass.teams.TeamDtos.InviteRequest;
 import edu.usc.compass.teams.TeamDtos.RenameTeamRequest;
@@ -26,7 +37,6 @@ import edu.usc.compass.teams.model.TeamModels.MembershipAction;
 import edu.usc.compass.teams.model.TeamModels.Team;
 import edu.usc.compass.teams.model.TeamModels.TeamWithRole;
 import edu.usc.compass.teams.model.TeamRole;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
@@ -37,6 +47,8 @@ import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -1143,13 +1155,388 @@ class TeamsTestPlan {
         verifyNoInvitationWork(unauthorized);
     }
 
-    @Disabled("Requires isolated test database")
     @Test
-    void reg2_renamingProjectKeepsRelatedRecords() {}
+    void reg2_renamingProjectKeepsRelatedRecords() throws Exception {
+        try (Database realDb = TestDatabase.open()) {
+            RollbackSeed seed = seedRollbackFixture(realDb);
+    
+            try {
+                List<String> queries =
+                        seedDeletionRecords(realDb, seed);
+    
+                long projectId = findFixtureProjectId(realDb, queries);
+    
+                ProjectDao projectDao = new ProjectDao();
+    
+                ProjectService service = new ProjectService(
+                        realDb,
+                        projectDao,
+                        new PermissionService()
+                );
+    
+                AuthContext actor = mock(AuthContext.class);
+    
+                when(actor.userId()).thenReturn(seed.actorUserId());
+                when(actor.roleIn(seed.teamId()))
+                        .thenReturn(Optional.of(TeamRole.LEAD));
+    
+                Project before = realDb.withConnection(c ->
+                        projectDao.findById(c, projectId).orElseThrow()
+                );
+    
+                // Exclude only the project row because its name/version
+                // are expected to change.
+                List<String> relatedQueries = queries.stream()
+                        .filter(query -> !query.startsWith(
+                                "SELECT * FROM projects WHERE project_id = "
+                        ))
+                        .toList();
+    
+                List<String> relatedBefore =
+                        readDeletionRecords(realDb, relatedQueries);
+    
+                assertTrue(
+                        relatedBefore.stream().allMatch(row -> row != null),
+                        "Related fixture records must exist before renaming."
+                );
+    
+                Project updated = service.update(
+                        actor,
+                        projectId,
+                        new UpdateProjectRequest(
+                                "Renamed Regression Project",
+                                null,
+                                null,
+                                null,
+                                before.version()
+                        )
+                );
+    
+                // Read again to verify committed database state,
+                // not just the service's returned object.
+                Project saved = realDb.withConnection(c ->
+                        projectDao.findById(c, projectId).orElseThrow()
+                );
+    
+                assertEquals(updated, saved);
+    
+                assertAll(
+                        () -> assertEquals(
+                                "Renamed Regression Project",
+                                saved.name()
+                        ),
+                        () -> assertEquals(
+                                before.version() + 1,
+                                saved.version()
+                        ),
+                        () -> assertEquals(
+                                before.projectId(),
+                                saved.projectId()
+                        ),
+                        () -> assertEquals(
+                                before.teamId(),
+                                saved.teamId()
+                        ),
+                        () -> assertEquals(
+                                before.description(),
+                                saved.description()
+                        ),
+                        () -> assertEquals(
+                                before.targetDate(),
+                                saved.targetDate()
+                        ),
+                        () -> assertEquals(
+                                before.status(),
+                                saved.status()
+                        ),
+                        () -> assertEquals(
+                                before.archivedAt(),
+                                saved.archivedAt()
+                        ),
+                        () -> assertEquals(
+                                before.createdBy(),
+                                saved.createdBy()
+                        ),
+                        () -> assertEquals(
+                                before.createdAt(),
+                                saved.createdAt()
+                        )
+                );
+    
+                assertEquals(
+                        relatedBefore,
+                        readDeletionRecords(realDb, relatedQueries),
+                        "Renaming must preserve all seeded related records."
+                );
+            } finally {
+                cleanupRollbackFixture(realDb, seed);
+            }
+        }
+    }
 
-    @Disabled("Dashboard implementation deferred")
     @Test
-    void reg14_dashboardIsProjectSpecific() {}
+    void reg14_dashboardIsProjectSpecific() throws Exception {
+        try (Database realDb = TestDatabase.open()) {
+            RollbackSeed seed = seedRollbackFixture(realDb);
+    
+            try {
+                // Reusing the same team deliberately creates two projects
+                // the requester is authorized to view.
+                List<String> queriesA =
+                        seedDeletionRecords(realDb, seed);
+    
+                List<String> queriesB =
+                        seedDeletionRecords(realDb, seed);
+    
+                long projectA = findFixtureProjectId(realDb, queriesA);
+                long projectB = findFixtureProjectId(realDb, queriesB);
+    
+                LocalDate today = LocalDate.of(2027, 1, 10);
+    
+                Clock fixedClock = Clock.fixed(
+                        Instant.parse("2027-01-10T12:00:00Z"),
+                        ZoneOffset.UTC
+                );
+    
+                long extraTaskId = realDb.inTransaction(c -> {
+                    // Project A's original task: completed, 3 points.
+                    try (PreparedStatement ps = c.prepareStatement(
+                            """
+                            UPDATE tasks
+                            SET status = 'DONE', due_date = ?
+                            WHERE project_id = ?
+                            """
+                    )) {
+                        ps.setObject(1, today);
+                        ps.setLong(2, projectA);
+                        ps.executeUpdate();
+                    }
+    
+                    // Project B: incomplete, 8 points.
+                    try (PreparedStatement ps = c.prepareStatement(
+                            """
+                            UPDATE tasks
+                            SET effort = 'EXTREME', due_date = ?
+                            WHERE project_id = ?
+                            """
+                    )) {
+                        ps.setObject(1, today);
+                        ps.setLong(2, projectB);
+                        ps.executeUpdate();
+                    }
+    
+                    // Project A: another incomplete task, 1 point.
+                    long taskId = insertDeletionRecord(
+                            c,
+                            """
+                            INSERT INTO tasks (
+                                project_id, title, effort,
+                                due_date, created_by
+                            )
+                            VALUES (?, 'Project A upcoming task',
+                                    'MINOR', ?, ?)
+                            RETURNING task_id
+                            """,
+                            projectA,
+                            today,
+                            seed.actorUserId()
+                    );
+    
+                    try (PreparedStatement ps = c.prepareStatement(
+                            """
+                            INSERT INTO task_assignees (task_id, user_id)
+                            VALUES (?, ?)
+                            """
+                    )) {
+                        ps.setLong(1, taskId);
+                        ps.setLong(2, seed.targetUserId());
+                        ps.executeUpdate();
+                    }
+    
+                    return taskId;
+                });
+    
+                TaskDao taskDao = new TaskDao();
+    
+                List<Long> taskIdsA = realDb.withConnection(c ->
+                        taskDao.findAllForProject(c, projectA)
+                                .stream()
+                                .map(Task::taskId)
+                                .sorted()
+                                .toList()
+                );
+    
+                List<Long> taskIdsB = realDb.withConnection(c ->
+                        taskDao.findAllForProject(c, projectB)
+                                .stream()
+                                .map(Task::taskId)
+                                .sorted()
+                                .toList()
+                );
+    
+                assertEquals(2, taskIdsA.size());
+                assertEquals(1, taskIdsB.size());
+    
+                ProjectService projectService = new ProjectService(
+                        realDb,
+                        new ProjectDao(),
+                        new PermissionService()
+                );
+    
+                MilestoneService milestoneService = new MilestoneService(
+                        realDb,
+                        new MilestoneDao(),
+                        new MilestoneProgressCalculator(),
+                        projectService,
+                        fixedClock
+                );
+    
+                DashboardService dashboardService = new DashboardService(
+                        realDb,
+                        projectService,
+                        taskDao,
+                        milestoneService,
+                        fixedClock,
+                        new MembershipDao()
+                );
+    
+                AuthContext member = mock(AuthContext.class);
+    
+                when(member.userId()).thenReturn(seed.targetUserId());
+                when(member.roleIn(seed.teamId()))
+                        .thenReturn(Optional.of(TeamRole.MEMBER));
+    
+                // Snapshot seeded records to check that dashboard reads
+                // do not change their saved values.
+                List<String> snapshotQueries = new ArrayList<>(queriesA);
+                snapshotQueries.addAll(queriesB);
+    
+                snapshotQueries.add(
+                        "SELECT * FROM tasks WHERE task_id = " + extraTaskId
+                );
+    
+                snapshotQueries.add(
+                        "SELECT * FROM task_assignees WHERE task_id = "
+                                + extraTaskId
+                                + " AND user_id = " + seed.targetUserId()
+                );
+    
+                List<String> before =
+                        readDeletionRecords(realDb, snapshotQueries);
+    
+                DashboardView dashboardA = dashboardService.getDashboard(
+                        member,
+                        projectA
+                );
+    
+                DashboardView dashboardB = dashboardService.getDashboard(
+                        member,
+                        projectB
+                );
+    
+                assertEquals(projectA, dashboardA.project().projectId());
+                assertEquals(projectB, dashboardB.project().projectId());
+    
+                // A: 3 completed points out of 4 = 75%.
+                // B: 0 completed points out of 8 = 0%.
+                assertNotNull(dashboardA.progressPercent());
+                assertNotNull(dashboardB.progressPercent());
+    
+                assertEquals(75.0, dashboardA.progressPercent(), 0.0001);
+                assertEquals(0.0, dashboardB.progressPercent(), 0.0001);
+    
+                assertEquals(
+                        taskIdsA,
+                        dashboardA.myTasks().stream()
+                                .map(Task::taskId)
+                                .sorted()
+                                .toList()
+                );
+    
+                assertEquals(
+                        taskIdsB,
+                        dashboardB.myTasks().stream()
+                                .map(Task::taskId)
+                                .sorted()
+                                .toList()
+                );
+    
+                assertEquals(
+                        List.of(extraTaskId),
+                        dashboardA.upcomingDeadlines().stream()
+                                .map(Task::taskId)
+                                .toList()
+                );
+    
+                assertEquals(
+                        taskIdsB,
+                        dashboardB.upcomingDeadlines().stream()
+                                .map(Task::taskId)
+                                .sorted()
+                                .toList()
+                );
+    
+                assertEquals(1, dashboardA.milestones().size());
+                assertEquals(1, dashboardB.milestones().size());
+    
+                assertTrue(dashboardA.milestones().stream().allMatch(
+                        view -> view.milestone().projectId() == projectA
+                ));
+    
+                assertTrue(dashboardB.milestones().stream().allMatch(
+                        view -> view.milestone().projectId() == projectB
+                ));
+    
+                assertTrue(dashboardA.milestones().stream().allMatch(
+                        view -> taskIdsA.containsAll(view.linkedTaskIds())
+                ));
+    
+                assertTrue(dashboardB.milestones().stream().allMatch(
+                        view -> taskIdsB.containsAll(view.linkedTaskIds())
+                ));
+    
+                var assignmentA = dashboardA.teamAssignments().stream()
+                        .filter(row -> row.userId() == seed.targetUserId())
+                        .findFirst()
+                        .orElseThrow();
+    
+                var assignmentB = dashboardB.teamAssignments().stream()
+                        .filter(row -> row.userId() == seed.targetUserId())
+                        .findFirst()
+                        .orElseThrow();
+    
+                assertEquals(1, assignmentA.activeTaskCount());
+                assertEquals(1, assignmentA.activePoints());
+    
+                assertEquals(1, assignmentB.activeTaskCount());
+                assertEquals(8, assignmentB.activePoints());
+    
+                // The lead has no assigned tasks in either project.
+                for (DashboardView dashboard :
+                        List.of(dashboardA, dashboardB)) {
+    
+                    var leadAssignment = dashboard.teamAssignments()
+                            .stream()
+                            .filter(row ->
+                                    row.userId() == seed.actorUserId()
+                            )
+                            .findFirst()
+                            .orElseThrow();
+    
+                    assertEquals(0, leadAssignment.activeTaskCount());
+                    assertEquals(0, leadAssignment.activePoints());
+                }
+    
+                assertEquals(
+                        before,
+                        readDeletionRecords(realDb, snapshotQueries),
+                        "Loading dashboards must not modify seeded records."
+                );
+            } finally {
+                cleanupRollbackFixture(realDb, seed);
+            }
+        }
+    }
 
     // ---- Shared assertion/data helpers ----
 
@@ -1681,6 +2068,38 @@ class TeamsTestPlan {
             }
     
             return rows;
+        });
+    }
+
+    /**
+     * Finds the project created by one call to seedDeletionRecords.
+     * Queries come only from that trusted fixture helper.
+     */
+    private static long findFixtureProjectId(
+            Database db,
+            List<String> queries
+    ) {
+        String projectQuery = queries.stream()
+                .filter(query -> query.startsWith(
+                        "SELECT * FROM projects WHERE project_id = "
+                ))
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "The fixture does not include a project query."
+                ));
+    
+        return db.withConnection(c -> {
+            try (PreparedStatement ps = c.prepareStatement(projectQuery);
+                 ResultSet rs = ps.executeQuery()) {
+    
+                if (!rs.next()) {
+                    throw new SQLException(
+                            "The fixture project could not be found."
+                    );
+                }
+    
+                return rs.getLong("project_id");
+            }
         });
     }
 }
