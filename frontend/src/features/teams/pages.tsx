@@ -18,7 +18,7 @@ import type {
   TeamRole,
   TeamWithRole,
 } from '../../api/types';
-import { TodoPage } from '../../components/TodoPage';
+import dashboardStyles from './DashboardPage.module.css';
 import styles from './TeamsPage.module.css';
 
 interface Channel {
@@ -3427,8 +3427,8 @@ function DashboardContent({ projectId }: { projectId: number }) {
   }
 
   return (
-    <section className={styles.page}>
-      <header>
+    <section className={`${styles.page} ${dashboardStyles.dashboard}`}>
+      <header className={dashboardStyles.header}>
         <p>
           <Link to={`/teams/${project.teamId}`}>
             Back to team
@@ -3439,7 +3439,7 @@ function DashboardContent({ projectId }: { projectId: number }) {
 
         <p>{project.description || 'No project description.'}</p>
 
-        <dl>
+        <dl className={dashboardStyles.details}>
           <dt>Status</dt>
           <dd>{statusLabels[project.status]}</dd>
 
@@ -3463,14 +3463,17 @@ function DashboardContent({ projectId }: { projectId: number }) {
         </dl>
 
         {project.archivedAt !== null && (
-          <p role="note">
+          <p role="note" className={dashboardStyles.archiveNotice}>
             This project is archived. Its information remains
             available for viewing, but project editing is disabled.
           </p>
         )}
       </header>
 
-      <nav aria-label="Project navigation">
+      <nav 
+        className={dashboardStyles.navigation}
+        aria-label="Project navigation"
+      >
         <ul>
           <li>
             <Link to={`/projects/${projectId}/tasks`}>
@@ -3489,208 +3492,223 @@ function DashboardContent({ projectId }: { projectId: number }) {
           </li>
         </ul>
       </nav>
+      
+      <div className={dashboardStyles.panelGrid}>
+        <section
+          className={dashboardStyles.panel}
+          aria-labelledby="dashboard-progress-title"
+        >
+          <h2 id="dashboard-progress-title">Project progress</h2>
+  
+          {dashboard.progressPercent === null ? (
+            <p>No tasks yet.</p>
+          ) : (
+            <>
+              <p>{formatPercent(dashboard.progressPercent)} complete</p>
+  
+              <progress
+                aria-label="Project completion"
+                max={100}
+                value={dashboard.progressPercent}
+              >
+                {formatPercent(dashboard.progressPercent)}
+              </progress>
+  
+              <p>
+                Progress is based on completed effort points,
+                not the number of completed tasks.
+              </p>
+            </>
+          )}
+        </section>
 
-      <section aria-labelledby="dashboard-progress-title">
-        <h2 id="dashboard-progress-title">Project progress</h2>
-
-        {dashboard.progressPercent === null ? (
-          <p>No tasks yet.</p>
-        ) : (
-          <>
-            <p>{formatPercent(dashboard.progressPercent)} complete</p>
-
-            <progress
-              aria-label="Project completion"
-              max={100}
-              value={dashboard.progressPercent}
+        <section 
+          className={dashboardStyles.panel} 
+          aria-labelledby="dashboard-assignments-title"
+        >
+          <h2 id="dashboard-assignments-title">Team assignments</h2>
+  
+          <p id="dashboard-assignment-explanation">
+            Active tasks exclude completed tasks. Each assignee is
+            credited with the task&apos;s full points; these are not
+            allocation-weighted workload totals.
+          </p>
+  
+          {dashboard.teamAssignments.length === 0 ? (
+            <p>No team members to display.</p>
+          ) : (
+            <div
+              className={dashboardStyles.tableWrapper}
+              role="region"
+              aria-label="Scrollable team assignment table"
+              tabIndex={0}
             >
-              {formatPercent(dashboard.progressPercent)}
-            </progress>
+              <table aria-describedby="dashboard-assignment-explanation">
+                <caption>Active assignments by team member</caption>
+    
+                <thead>
+                  <tr>
+                    <th scope="col">Member</th>
+                    <th scope="col">Active tasks</th>
+                    <th scope="col">Active points</th>
+                  </tr>
+                </thead>
+    
+                <tbody>
+                  {dashboard.teamAssignments.map((member) => (
+                    <tr key={member.userId}>
+                      <th scope="row">{member.displayName}</th>
+                      <td>{member.activeTaskCount}</td>
+                      <td>{member.activePoints}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
 
-            <p>
-              Progress is based on completed effort points,
-              not the number of completed tasks.
-            </p>
-          </>
-        )}
-      </section>
-
-      <section aria-labelledby="dashboard-assignments-title">
-        <h2 id="dashboard-assignments-title">Team assignments</h2>
-
-        <p id="dashboard-assignment-explanation">
-          Active tasks exclude completed tasks. Each assignee is
-          credited with the task&apos;s full points; these are not
-          allocation-weighted workload totals.
-        </p>
-
-        {dashboard.teamAssignments.length === 0 ? (
-          <p>No team members to display.</p>
-        ) : (
-          <table aria-describedby="dashboard-assignment-explanation">
-            <caption>Active assignments by team member</caption>
-
-            <thead>
-              <tr>
-                <th scope="col">Member</th>
-                <th scope="col">Active tasks</th>
-                <th scope="col">Active points</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {dashboard.teamAssignments.map((member) => (
-                <tr key={member.userId}>
-                  <th scope="row">{member.displayName}</th>
-                  <td>{member.activeTaskCount}</td>
-                  <td>{member.activePoints}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
-
-      <section aria-labelledby="dashboard-deadlines-title">
-        <h2 id="dashboard-deadlines-title">Upcoming deadlines</h2>
-
-        <p>
-          Incomplete tasks due today through seven days from today.
-          Overdue tasks are not included in this list.
-        </p>
-
-        {dashboard.upcomingDeadlines.length === 0 ? (
-          <p>No upcoming deadlines in this period.</p>
-        ) : (
-          <ul>
-            {dashboard.upcomingDeadlines.map((task) => (
-              <li key={task.taskId}>
-                <Link to={`/tasks/${task.taskId}`}>
-                  {task.title}
-                </Link>
-
-                {' — '}
-                {taskStatusLabels[task.status]}
-                {' — Due: '}
-
-                {task.dueDate ? (
-                  <time dateTime={task.dueDate}>
-                    {task.dueDate}
-                  </time>
-                ) : (
-                  'No due date'
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section aria-labelledby="dashboard-milestones-title">
-        <h2 id="dashboard-milestones-title">Milestones</h2>
-
-        {dashboard.milestones.length === 0 ? (
-          <p>No milestones yet.</p>
-        ) : (
-          <ul>
-            {dashboard.milestones.map((view) => {
-              const milestone = view.milestone;
-              const progress = view.progress;
-              const needsAttention =
-                progress.deadlineStatus === 'OVERDUE' ||
-                progress.deadlineStatus === 'APPROACHING';
-
-              return (
-                <li key={milestone.milestoneId}>
-                  <h3>{milestone.name}</h3>
-
-                  {milestone.description && (
-                    <p>{milestone.description}</p>
-                  )}
-
-                  <p>
-                    Target date:{' '}
-                    <time dateTime={milestone.targetDate}>
-                      {milestone.targetDate}
+        <section className={dashboardStyles.panel} aria-labelledby="dashboard-deadlines-title">
+          <h2 id="dashboard-deadlines-title">Upcoming deadlines</h2>
+  
+          <p>
+            Incomplete tasks due today through seven days from today.
+            Overdue tasks are not included in this list.
+          </p>
+  
+          {dashboard.upcomingDeadlines.length === 0 ? (
+            <p>No upcoming deadlines in this period.</p>
+          ) : (
+            <ul>
+              {dashboard.upcomingDeadlines.map((task) => (
+                <li key={task.taskId}>
+                  <Link to={`/tasks/${task.taskId}`}>
+                    {task.title}
+                  </Link>
+  
+                  {' — '}
+                  {taskStatusLabels[task.status]}
+                  {' — Due: '}
+  
+                  {task.dueDate ? (
+                    <time dateTime={task.dueDate}>
+                      {task.dueDate}
                     </time>
-                  </p>
-
-                  <p>
-                    Deadline status:{' '}
-                    {needsAttention ? (
-                      <strong>
-                        {deadlineStatusLabels[progress.deadlineStatus]}
-                      </strong>
-                    ) : (
-                      deadlineStatusLabels[progress.deadlineStatus]
-                    )}
-                  </p>
-
-                  {progress.progressPercent === null ? (
-                    <p>No linked tasks.</p>
                   ) : (
-                    <>
-                      <p>
-                        {formatPercent(progress.progressPercent)}
-                        {' complete'}
-                      </p>
-
-                      <progress
-                        aria-label={`${milestone.name} completion`}
-                        max={100}
-                        value={progress.progressPercent}
-                      >
-                        {formatPercent(progress.progressPercent)}
-                      </progress>
-                    </>
+                    'No due date'
                   )}
                 </li>
-              );
-            })}
-          </ul>
-        )}
-
-        <Link to={`/projects/${projectId}/milestones`}>
-          View milestones
-        </Link>
-      </section>
-
-      <section aria-labelledby="dashboard-my-tasks-title">
-        <h2 id="dashboard-my-tasks-title">My tasks</h2>
-
-        <p>
-          Tasks assigned to you in this project, including completed
-          tasks.
-        </p>
-
-        {dashboard.myTasks.length === 0 ? (
-          <p>You have no assigned tasks in this project.</p>
-        ) : (
-          <ul>
-            {dashboard.myTasks.map((task) => (
-              <li key={task.taskId}>
-                <Link to={`/tasks/${task.taskId}`}>
-                  {task.title}
-                </Link>
-
-                {' — '}
-                {taskStatusLabels[task.status]}
-                {' — Due: '}
-
-                {task.dueDate ? (
-                  <time dateTime={task.dueDate}>
-                    {task.dueDate}
-                  </time>
-                ) : (
-                  'No due date'
-                )}
-
-                {task.overdue && <strong> — Overdue</strong>}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+              ))}
+            </ul>
+          )}
+        </section>
+  
+        <section className={dashboardStyles.panel} aria-labelledby="dashboard-milestones-title">
+          <h2 id="dashboard-milestones-title">Milestones</h2>
+  
+          {dashboard.milestones.length === 0 ? (
+            <p>No milestones yet.</p>
+          ) : (
+            <ul>
+              {dashboard.milestones.map((view) => {
+                const milestone = view.milestone;
+                const progress = view.progress;
+                const needsAttention =
+                  progress.deadlineStatus === 'OVERDUE' ||
+                  progress.deadlineStatus === 'APPROACHING';
+  
+                return (
+                  <li key={milestone.milestoneId}>
+                    <h3>{milestone.name}</h3>
+  
+                    {milestone.description && (
+                      <p>{milestone.description}</p>
+                    )}
+  
+                    <p>
+                      Target date:{' '}
+                      <time dateTime={milestone.targetDate}>
+                        {milestone.targetDate}
+                      </time>
+                    </p>
+  
+                    <p>
+                      Deadline status:{' '}
+                      {needsAttention ? (
+                        <strong>
+                          {deadlineStatusLabels[progress.deadlineStatus]}
+                        </strong>
+                      ) : (
+                        deadlineStatusLabels[progress.deadlineStatus]
+                      )}
+                    </p>
+  
+                    {progress.progressPercent === null ? (
+                      <p>No linked tasks.</p>
+                    ) : (
+                      <>
+                        <p>
+                          {formatPercent(progress.progressPercent)}
+                          {' complete'}
+                        </p>
+  
+                        <progress
+                          aria-label={`${milestone.name} completion`}
+                          max={100}
+                          value={progress.progressPercent}
+                        >
+                          {formatPercent(progress.progressPercent)}
+                        </progress>
+                      </>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+  
+          <Link to={`/projects/${projectId}/milestones`}>
+            View milestones
+          </Link>
+        </section>
+  
+        <section className={dashboardStyles.panel} aria-labelledby="dashboard-my-tasks-title">
+          <h2 id="dashboard-my-tasks-title">My tasks</h2>
+  
+          <p>
+            Tasks assigned to you in this project, including completed
+            tasks.
+          </p>
+  
+          {dashboard.myTasks.length === 0 ? (
+            <p>You have no assigned tasks in this project.</p>
+          ) : (
+            <ul>
+              {dashboard.myTasks.map((task) => (
+                <li key={task.taskId}>
+                  <Link to={`/tasks/${task.taskId}`}>
+                    {task.title}
+                  </Link>
+  
+                  {' — '}
+                  {taskStatusLabels[task.status]}
+                  {' — Due: '}
+  
+                  {task.dueDate ? (
+                    <time dateTime={task.dueDate}>
+                      {task.dueDate}
+                    </time>
+                  ) : (
+                    'No due date'
+                  )}
+  
+                  {task.overdue && <strong> — Overdue</strong>}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
     </section>
   );
 }
