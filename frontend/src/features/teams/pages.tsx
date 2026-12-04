@@ -3483,9 +3483,154 @@ function DashboardProjectEditor({ project, onSaved, onCancel }: {
   );
 }
 
+/** Inline confirmation; archiving is never triggered by loading the page. */
+function DashboardProjectArchive({ project, onActiveChange, onProjectChanged }: {
+  project: Project;
+  onActiveChange: (active: boolean) => void;
+  onProjectChanged: (project: Project, message: string) => void;
+}) {
+  const [confirming, setConfirming] = useState(false);
+  const [baseline, setBaseline] = useState(project);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [needsReview, setNeedsReview] = useState(false);
+  const [latest, setLatest] = useState<Project | null>(null);
+  const [blocked, setBlocked] = useState(false);
+  const lock = useRef(false);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  function close() {
+    if (lock.current) return;
+    setConfirming(false);
+    onActiveChange(false);
+    setError('');
+  }
+
+  async function archive() {
+    if (lock.current || needsReview || blocked || !confirming) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const updated = await projectsApi.archive(project.projectId, baseline.version);
+      if (updated.projectId !== project.projectId || updated.archivedAt == null) {
+        throw new Error('Unexpected archive response. Review the latest project before trying again.');
+      }
+      if (mounted.current) {
+        onActiveChange(false);
+        onProjectChanged(updated, 'Project archived successfully.');
+      }
+    } catch (archiveError: unknown) {
+      if (!mounted.current) return;
+      if (archiveError instanceof ApiError && ['FORBIDDEN', 'NOT_FOUND', 'UNAUTHENTICATED'].includes(archiveError.code)) {
+        setBlocked(true);
+        setError(archiveError.message);
+      } else {
+        // Do not automatically retry, especially after an uncertain
+        // network result: the original archive may already be saved.
+        setNeedsReview(true);
+        setLatest(null);
+        setError(archiveError instanceof ApiError && archiveError.isVersionConflict
+          ? 'This project changed. Load and review the latest details before confirming again.'
+          : 'Archiving could not be confirmed. It may already have succeeded. Load the latest project before trying again.');
+      }
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  async function loadLatest() {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const saved = await projectsApi.get(project.projectId);
+      if (saved.projectId !== project.projectId) throw new Error('Unexpected project response.');
+      if (!mounted.current) return;
+      if (saved.archivedAt !== null) {
+        onActiveChange(false);
+        onProjectChanged(saved, 'The latest saved project is already archived.');
+      } else {
+        setLatest(saved);
+      }
+    } catch (loadError: unknown) {
+      if (!mounted.current) return;
+      if (loadError instanceof ApiError && ['FORBIDDEN', 'NOT_FOUND', 'UNAUTHENTICATED'].includes(loadError.code)) setBlocked(true);
+      setError(loadError instanceof Error ? loadError.message : 'Could not load the latest project.');
+    } finally {
+      lock.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  }
+
+  if (!confirming) {
+    return (
+      <button type="button" onClick={() => {
+        setBaseline(project);
+        setError('');
+        setLatest(null);
+        setConfirming(true);
+        // Preserve any unresolved uncertainty if Cancel was used.
+        onActiveChange(true);
+      }}>
+        Archive project
+      </button>
+    );
+  }
+
+  return (
+    <section className={dashboardStyles.panel} aria-labelledby="project-archive-title" aria-busy={busy}>
+      <h2 id="project-archive-title">Archive project?</h2>
+      <p>You are archiving <strong>{baseline.name}</strong>.</p>
+      <p>This does not delete the project or its related records. The project remains viewable, but its details can no longer be edited.</p>
+      <p>This screen does not provide an unarchive action.</p>
+      {error && <p role="alert" className={styles.error}>{error}</p>}
+      {needsReview && !blocked && (
+        <div>
+          <button type="button" disabled={busy} onClick={() => void loadLatest()}>
+            {busy ? 'Loading...' : 'Load latest project'}
+          </button>
+          {latest && (
+            <section aria-label="Latest project to archive">
+              <h3>Review latest saved details</h3>
+              <dl>
+                <dt>Name</dt><dd>{latest.name}</dd>
+                <dt>Description</dt><dd>{latest.description || 'No description'}</dd>
+                <dt>Target date</dt><dd>{latest.targetDate || 'No target date'}</dd>
+                <dt>Status</dt><dd>{latest.status.replace(/_/g, ' ').toLowerCase()}</dd>
+                <dt>Version</dt><dd>{latest.version}</dd>
+              </dl>
+              <button type="button" disabled={busy} onClick={() => {
+                setBaseline(latest);
+                setLatest(null);
+                setNeedsReview(false);
+                setError('Latest version selected. Confirm below only if you still want to archive this project.');
+              }}>
+                I reviewed the latest version
+              </button>
+            </section>
+          )}
+        </div>
+      )}
+      <button type="button" disabled={busy || needsReview || blocked} onClick={() => void archive()}>
+        {busy ? 'Working...' : 'Confirm archive'}
+      </button>{' '}
+      <button type="button" disabled={busy} onClick={close}>Cancel</button>
+    </section>
+  );
+}
+
 function DashboardContent({ projectId }: { projectId: number }) {
   const { me } = useAuth();
   const [editingProject, setEditingProject] = useState(false);
+  const [archiveActive, setArchiveActive] = useState(false);
   const [projectNotice, setProjectNotice] = useState('');
   const [dashboard, setDashboard] =
     useState<DashboardView | null>(null);
@@ -3682,6 +3827,18 @@ function DashboardContent({ projectId }: { projectId: number }) {
           </p>
         )}
       </header>
+
+      {canEditProject && !editingProject && (
+        <DashboardProjectArchive
+          project={project}
+          onActiveChange={setArchiveActive}
+          onProjectChanged={(updated, message) => {
+            setDashboard(current => current ? { ...current, project: updated } : current);
+            setArchiveActive(false);
+            setProjectNotice(message);
+          }}
+        />
+      )}
 
       {editingProject && canEditProject && (
         <DashboardProjectEditor
