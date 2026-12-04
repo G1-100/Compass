@@ -1,35 +1,40 @@
 // Teams, members, invitations, projects and dashboard pages. Owner: Solomon.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../api/client';
 import { notificationsApi } from '../../api/notifications';
+import { projectsApi } from '../../api/projects';
 import { teamsApi } from '../../api/teams';
-import type { Invitation, Membership, TeamRole, TeamWithRole } from '../../api/types';
+import { authApi } from '../../api/auth';
 import { useAuth } from '../../auth/AuthContext';
+import type {
+  AuditEvent,
+  DashboardView,
+  Invitation,
+  Membership,
+  Page,
+  Project,
+  ProjectStatus,
+  TeamRole,
+  TeamWithRole,
+} from '../../api/types';
 import { TodoPage } from '../../components/TodoPage';
 import styles from './TeamsPage.module.css';
 
 interface Channel {
   id: string;
   name: string;
-  role: TeamRole;
+  role: TeamRole | null;
   version?: number;
   teamId?: number;
 }
-
-const previewChannels: Channel[] = [
-  { id: 'csci-201', name: 'CSCI 201', role: 'LEAD' },
-  { id: 'ee-250', name: 'EE 250', role: 'MEMBER' },
-  { id: 'phys-151', name: 'PHYS 151', role: 'MEMBER' },
-  { id: 'danc-312', name: 'DANC 312', role: 'MEMBER' },
-];
 
 function toChannel(item: TeamWithRole): Channel {
   return {
     id: String(item.team.teamId),
     teamId: item.team.teamId,
     name: item.team.name,
-    role: item.myRole ?? 'MEMBER',
+    role: item.myRole,
     version: item.team.version,
   };
 }
@@ -77,76 +82,192 @@ function ChannelCard({
   onDelete: (channel: Channel) => void;
   onLeave: (channel: Channel) => void;
 }) {
+  const { isSystemAdmin } = useAuth();
+
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!menuOpen) return;
+
     const closeOnOutsideClick = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false);
+      if (!menuRef.current?.contains(event.target as Node)) {
+        setMenuOpen(false);
+      }
     };
+
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false);
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+      }
     };
-    document.addEventListener('pointerdown', closeOnOutsideClick);
+
+    document.addEventListener(
+      'pointerdown',
+      closeOnOutsideClick,
+    );
     document.addEventListener('keydown', closeOnEscape);
+
     return () => {
-      document.removeEventListener('pointerdown', closeOnOutsideClick);
-      document.removeEventListener('keydown', closeOnEscape);
+      document.removeEventListener(
+        'pointerdown',
+        closeOnOutsideClick,
+      );
+      document.removeEventListener(
+        'keydown',
+        closeOnEscape,
+      );
     };
   }, [menuOpen]);
 
-  const isLiveChannel = channel.teamId !== undefined;
-  const channelUrl = isLiveChannel ? `/teams/${channel.teamId}` : undefined;
+  const channelUrl =
+    channel.teamId !== undefined
+      ? `/teams/${channel.teamId}`
+      : undefined;
+
+  const canManage =
+    isSystemAdmin || channel.role === 'LEAD';
+
+  const isMember = channel.role !== null;
+
+  const roleLabel =
+    channel.role === 'LEAD'
+      ? 'Team Lead'
+      : channel.role === 'MEMBER'
+        ? 'Member'
+        : isSystemAdmin
+          ? 'Administrator — not a member'
+          : 'Not a member';
 
   return (
-    <article className={styles.channelCard} ref={menuRef}>
+    <article
+      className={styles.channelCard}
+      ref={menuRef}
+    >
       {channelUrl ? (
-        <Link to={channelUrl} className={styles.channelLink} aria-label={`Open ${channel.name}`}>
+        <Link
+          to={channelUrl}
+          className={styles.channelLink}
+          aria-label={`Open ${channel.name}`}
+        >
           <div className={styles.channelPreview} />
         </Link>
       ) : (
-        <div className={styles.channelPreview} aria-hidden="true" />
+        <div
+          className={styles.channelPreview}
+          aria-hidden="true"
+        />
       )}
+
       <div className={styles.channelFooter}>
         <div className={styles.channelMeta}>
-          <h2>{channelUrl ? <Link to={channelUrl}>{channel.name}</Link> : channel.name}</h2>
-          <p>{channel.role === 'LEAD' ? 'Team Lead' : 'Member'}</p>
+          <h2>
+            {channelUrl ? (
+              <Link to={channelUrl}>{channel.name}</Link>
+            ) : (
+              channel.name
+            )}
+          </h2>
+
+          <p>{roleLabel}</p>
         </div>
+
         <button
           type="button"
           className={styles.moreButton}
           aria-label={`Options for ${channel.name}`}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          onClick={() => setMenuOpen((open) => !open)}
+          onClick={() =>
+            setMenuOpen((current) => !current)
+          }
         >
           <KebabIcon />
         </button>
       </div>
+
       {menuOpen && (
-        <div className={styles.channelMenu} role="menu" aria-label={`${channel.name} options`}>
+        <div
+          className={styles.channelMenu}
+          role="menu"
+          aria-label={`${channel.name} options`}
+        >
           {channelUrl ? (
-            <Link to={channelUrl} role="menuitem" onClick={() => setMenuOpen(false)}>Open channel</Link>
+            <Link
+              to={channelUrl}
+              role="menuitem"
+              onClick={() => setMenuOpen(false)}
+            >
+              Open channel
+            </Link>
           ) : (
-            <button type="button" role="menuitem" disabled title="Available when live channel data is connected">Open channel</button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled
+            >
+              Open channel
+            </button>
           )}
-          {channel.role === 'LEAD' ? (
+
+          {canManage && (
             <>
               {channelUrl ? (
-                <Link to={`${channelUrl}/members`} role="menuitem" onClick={() => setMenuOpen(false)}>Manage members</Link>
+                <Link
+                  to={`${channelUrl}/members`}
+                  role="menuitem"
+                  onClick={() => setMenuOpen(false)}
+                >
+                  Manage members
+                </Link>
               ) : (
-                <button type="button" role="menuitem" disabled title="Available when live channel data is connected">Manage members</button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled
+                >
+                  Manage members
+                </button>
               )}
-              <button type="button" role="menuitem" disabled={!channelUrl} onClick={() => { setMenuOpen(false); onEdit(channel); }}>
+
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!channelUrl}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onEdit(channel);
+                }}
+              >
                 Edit channel
               </button>
-              <button type="button" role="menuitem" className={styles.dangerMenuItem} disabled={!channelUrl} onClick={() => { setMenuOpen(false); onDelete(channel); }}>
+
+              <button
+                type="button"
+                role="menuitem"
+                className={styles.dangerMenuItem}
+                disabled={!channelUrl}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onDelete(channel);
+                }}
+              >
                 Delete channel
               </button>
             </>
-          ) : (
-            <button type="button" role="menuitem" className={styles.dangerMenuItem} disabled={!channelUrl} onClick={() => { setMenuOpen(false); onLeave(channel); }}>
+          )}
+
+          {isMember && (
+            <button
+              type="button"
+              role="menuitem"
+              className={styles.dangerMenuItem}
+              disabled={!channelUrl}
+              onClick={() => {
+                setMenuOpen(false);
+                onLeave(channel);
+              }}
+            >
               Leave channel
             </button>
           )}
@@ -157,196 +278,578 @@ function ChannelCard({
 }
 
 export function TeamsPage() {
+  const { me, setMe } = useAuth();
+
+  // Async requests must use the latest authentication state,
+  // not the state captured when the request started.
+  const latestMeRef = useRef(me);
+  
+  useEffect(() => {
+    latestMeRef.current = me;
+  }, [me]);
+  
+  function updateCachedTeams(
+    expectedUserId: number | undefined,
+    update: (
+      teams: NonNullable<typeof me>['teams'],
+    ) => NonNullable<typeof me>['teams'],
+  ) {
+    const current = latestMeRef.current;
+  
+    // Do not restore a signed-out session or change another user's state.
+    if (!current || current.user.userId !== expectedUserId) {
+      return;
+    }
+  
+    const updated = {
+      ...current,
+      teams: update(current.teams),
+    };
+  
+    latestMeRef.current = updated;
+    setMe(updated);
+  }
+  
   const [channels, setChannels] = useState<Channel[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
   const [dialogError, setDialogError] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
   const [teamName, setTeamName] = useState('');
   const [editingChannel, setEditingChannel] = useState<Channel | null>(null);
-  const [pendingAction, setPendingAction] = useState<{ type: 'delete' | 'leave'; channel: Channel } | null>(null);
+
+  const [pendingAction, setPendingAction] = useState<{
+    type: 'delete' | 'leave';
+    channel: Channel;
+  } | null>(null);
+
   const [saving, setSaving] = useState(false);
   const [hasUnread, setHasUnread] = useState(false);
+  const [renameConflict, setRenameConflict] = useState(false);
+  const [needsReload, setNeedsReload] = useState(false);
+
+  // Unlike state alone, this changes immediately and blocks rapid clicks.
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+
     notificationsApi
       .unreadCount()
       .then(({ count }) => {
         if (active) setHasUnread(count > 0);
       })
       .catch(() => {
-        /* Unread badge is optional; ignore until the endpoint is live. */
+        // The notification badge is optional.
       });
+
     return () => {
       active = false;
     };
   }, []);
 
-  function openCreateDialog() {
-    setDialogError('');
-    setCreateOpen(true);
-  }
-
   useEffect(() => {
     let active = true;
+
+    setLoading(true);
+    setLoadError('');
+
     teamsApi
       .listMine()
       .then((items) => {
         if (active) setChannels(items.map(toChannel));
-      }).catch((err: unknown) => {
+      })
+      .catch((error: unknown) => {
         if (!active) return;
-        setChannels(previewChannels);
-        console.warn(
-          err instanceof ApiError && err.code === 'NOT_IMPLEMENTED'
-            ? 'Team listing is not implemented yet; showing design preview channels.'
-            : 'Could not load live channels; showing design preview channels.',
-          err,
+
+        setChannels([]);
+        setLoadError(
+          error instanceof Error
+            ? error.message
+            : 'Could not load your channels.',
         );
       })
       .finally(() => {
         if (active) setLoading(false);
       });
+
     return () => {
       active = false;
     };
-  }, []);
+  }, [reloadKey]);
+
+  function beginSubmission(): boolean {
+    if (submittingRef.current || loading || needsReload) {
+      return false;
+    }
+
+    submittingRef.current = true;
+    setSaving(true);
+    setDialogError('');
+    return true;
+  }
+
+  function endSubmission() {
+    submittingRef.current = false;
+    setSaving(false);
+  }
+
+  function handleMutationError(error: unknown, fallback: string) {
+    if (
+      error instanceof ApiError &&
+      (error.code === 'TIMEOUT' || error.code === 'NETWORK')
+    ) {
+      setNeedsReload(true);
+      setDialogError(
+        'The connection was interrupted. Your change may already have ' +
+          'been saved. Reload the page and check the result before trying again.',
+      );
+      return;
+    }
+
+    setDialogError(
+      error instanceof Error ? error.message : fallback,
+    );
+  }
+
+  function resetDialog() {
+    setDialogError('');
+    setRenameConflict(false);
+  }
+
+  function openCreateDialog() {
+    if (submittingRef.current || loading || needsReload) return;
+
+    resetDialog();
+    setTeamName('');
+    setCreateOpen(true);
+  }
+
+  function closeDialogs() {
+    if (submittingRef.current) return;
+
+    setCreateOpen(false);
+    setEditingChannel(null);
+    setPendingAction(null);
+    resetDialog();
+  }
+
+  function validateName(): string | null {
+    const name = teamName.trim();
+
+    if (!name) {
+      setDialogError('Enter a channel name.');
+      return null;
+    }
+
+    // Match the backend's Unicode code-point length calculation.
+    if (Array.from(name).length > 60) {
+      setDialogError('Channel name must be at most 60 characters.');
+      return null;
+    }
+
+    return name;
+  }
 
   async function createTeam(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const name = teamName.trim();
-    if (!name) return;
-    setSaving(true);
-    setDialogError('');
+  
+    const name = validateName();
+    if (name === null || !beginSubmission()) return;
+  
+    const requestingUserId = latestMeRef.current?.user.userId;
+  
     try {
       const created = await teamsApi.create(name);
-      setChannels((current) => [...current, toChannel(created)]);
+  
+      setChannels((current) => [
+        ...current,
+        toChannel(created),
+      ]);
+  
+      const role = created.myRole;
+  
+      if (role !== null) {
+        updateCachedTeams(requestingUserId, (teams) => [
+          ...teams.filter(
+            (team) => team.teamId !== created.team.teamId,
+          ),
+          {
+            teamId: created.team.teamId,
+            teamName: created.team.name,
+            role,
+          },
+        ]);
+      }
+  
       setTeamName('');
       setCreateOpen(false);
-    } catch (err) {
-      setDialogError(err instanceof Error ? `Could not create channel: ${err.message}` : 'Could not create channel');
+    } catch (error: unknown) {
+      handleMutationError(error, 'Could not create channel.');
     } finally {
-      setSaving(false);
+      endSubmission();
     }
   }
 
   async function editTeam(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editingChannel?.teamId || editingChannel.version === undefined) return;
-    const name = teamName.trim();
-    if (!name) return;
-    setSaving(true);
-    setDialogError('');
+  
+    const selected = editingChannel;
+  
+    if (
+      selected?.teamId === undefined ||
+      selected.version === undefined ||
+      renameConflict
+    ) {
+      return;
+    }
+  
+    const name = validateName();
+    if (name === null || !beginSubmission()) return;
+  
+    const requestingUserId = latestMeRef.current?.user.userId;
+  
     try {
-      const updated = await teamsApi.rename(editingChannel.teamId, name, editingChannel.version);
+      const updated = await teamsApi.rename(
+        selected.teamId,
+        name,
+        selected.version,
+      );
+  
       setChannels((current) =>
         current.map((channel) =>
-          channel.teamId === updated.teamId ? { ...channel, name: updated.name, version: updated.version } : channel,
+          channel.teamId === updated.teamId
+            ? {
+                ...channel,
+                name: updated.name,
+                version: updated.version,
+              }
+            : channel,
         ),
       );
+  
+      updateCachedTeams(requestingUserId, (teams) =>
+        teams.map((team) =>
+          team.teamId === updated.teamId
+            ? {
+                ...team,
+                teamName: updated.name,
+              }
+            : team,
+        ),
+      );
+  
       setEditingChannel(null);
-    } catch (err) {
-      setDialogError(err instanceof Error ? `Could not edit channel: ${err.message}` : 'Could not edit channel');
+    } catch (error: unknown) {
+      if (error instanceof ApiError && error.isVersionConflict) {
+        setRenameConflict(true);
+        setDialogError(
+          'Someone else changed this channel. Load the latest version, ' +
+            'review it, and then save again. Your typed name will be kept.',
+        );
+      } else {
+        handleMutationError(error, 'Could not rename channel.');
+      }
     } finally {
-      setSaving(false);
+      endSubmission();
+    }
+  }
+  
+  async function loadLatestVersion() {
+    const teamId = editingChannel?.teamId;
+    if (teamId === undefined || !beginSubmission()) return;
+
+    try {
+      const latest = await teamsApi.get(teamId);
+      const channel = toChannel(latest);
+
+      setChannels((current) =>
+        current.map((item) =>
+          item.teamId === teamId ? channel : item,
+        ),
+      );
+
+      setEditingChannel(channel);
+      setRenameConflict(false);
+      setDialogError(
+        `Latest saved name: "${channel.name}". ` +
+          'Your typed name is still in the field. Review it before saving.',
+      );
+    } catch (error: unknown) {
+      // This is a read request, so failure does not mean a mutation
+      // might have occurred. Keep saving blocked by renameConflict.
+      setDialogError(
+        error instanceof Error
+          ? error.message
+          : 'Could not load the latest channel version.',
+      );
+    } finally {
+      endSubmission();
     }
   }
 
   async function performPendingAction() {
-    if (!pendingAction?.channel.teamId) return;
-    setSaving(true);
-    setDialogError('');
+    const action = pendingAction;
+    const teamId = action?.channel.teamId;
+  
+    if (!action || teamId === undefined || !beginSubmission()) {
+      return;
+    }
+  
+    const requestingUserId = latestMeRef.current?.user.userId;
+  
     try {
-      if (pendingAction.type === 'delete') {
-        await teamsApi.delete(pendingAction.channel.teamId);
+      if (action.type === 'delete') {
+        await teamsApi.delete(teamId);
       } else {
-        await teamsApi.leave(pendingAction.channel.teamId);
+        await teamsApi.leave(teamId);
       }
-      setChannels((current) => current.filter((channel) => channel.teamId !== pendingAction.channel.teamId));
+  
+      updateCachedTeams(requestingUserId, (teams) =>
+        teams.filter((team) => team.teamId !== teamId),
+      );
+  
+      const currentUser = latestMeRef.current;
+      const administratorLeft =
+        action.type === 'leave' &&
+        currentUser?.user.userId === requestingUserId &&
+        currentUser?.user.systemRole === 'SYSTEM_ADMIN';
+  
+      setChannels((current) =>
+        administratorLeft
+          ? current.map((channel) =>
+              channel.teamId === teamId
+                ? { ...channel, role: null }
+                : channel,
+            )
+          : current.filter((channel) => channel.teamId !== teamId),
+      );
+  
       setPendingAction(null);
-    } catch (err) {
-      const action = pendingAction.type === 'delete' ? 'delete' : 'leave';
-      setDialogError(err instanceof Error ? `Could not ${action} channel: ${err.message}` : `Could not ${action} channel`);
+    } catch (error: unknown) {
+      handleMutationError(
+        error,
+        `Could not ${action.type} channel.`,
+      );
     } finally {
-      setSaving(false);
+      endSubmission();
     }
   }
+
+  const actionsDisabled = loading || saving || needsReload;
 
   return (
     <section className={styles.page}>
       <div className={styles.headingRow}>
         <div className={styles.heading}>
           <h1 className={styles.title}>My Channels</h1>
-          <span className={styles.count}>{loading ? '...' : channels.length + 2}</span>
+
+          <span className={styles.count}>
+            {loading ? '...' : loadError ? '—' : channels.length}
+          </span>
         </div>
+
         <div className={styles.quickActions}>
-          <Link to="/invitations" className={styles.quickButton} aria-label="Invitations">
+          <Link
+            to="/invitations"
+            className={styles.quickButton}
+            aria-label="Invitations"
+          >
             <GroupIcon />
           </Link>
-          <Link to="/notifications" className={styles.quickButton} aria-label={hasUnread ? 'Notifications (unread)' : 'Notifications'}>
+
+          <Link
+            to="/notifications"
+            className={styles.quickButton}
+            aria-label={
+              hasUnread ? 'Notifications (unread)' : 'Notifications'
+            }
+          >
             <MailIcon />
-            {hasUnread && <span className={styles.unreadDot} aria-hidden="true" />}
+
+            {hasUnread && (
+              <span
+                className={styles.unreadDot}
+                aria-hidden="true"
+              />
+            )}
           </Link>
-          <button type="button" className={`${styles.quickButton} ${styles.quickCreate}`} aria-label="Create a channel" onClick={openCreateDialog}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+
+          <button
+            type="button"
+            className={`${styles.quickButton} ${styles.quickCreate}`}
+            aria-label="Create a channel"
+            disabled={actionsDisabled}
+            onClick={openCreateDialog}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 5v14M5 12h14" />
+            </svg>
           </button>
         </div>
       </div>
 
-      <div className={styles.channelGrid}>
-        {channels.map((channel) => (
-          <ChannelCard
-            key={channel.id}
-            channel={channel}
-            onEdit={(item) => {
-              setDialogError('');
-              setTeamName(item.name);
-              setEditingChannel(item);
-            }}
-            onDelete={(item) => {
-              setDialogError('');
-              setPendingAction({ type: 'delete', channel: item });
-            }}
-            onLeave={(item) => {
-              setDialogError('');
-              setPendingAction({ type: 'leave', channel: item });
-            }}
-          />
-        ))}
+      {loading && <p role="status">Loading channels...</p>}
 
-        <button type="button" className={styles.actionCard} onClick={openCreateDialog}>
+      {loadError && (
+        <div role="alert">
+          <p className={styles.error}>{loadError}</p>
+
+          <button
+            type="button"
+            onClick={() => setReloadKey((current) => current + 1)}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {needsReload && (
+        <div role="alert">
+          <p className={styles.error}>
+            Reload this page to check whether your last change succeeded.
+          </p>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => window.location.reload()}
+          >
+            Reload page
+          </button>
+        </div>
+      )}
+
+      {!loading && !loadError && channels.length === 0 && (
+        <p>
+          You do not belong to any channels yet.
+          Create one or check your invitations.
+        </p>
+      )}
+
+      <div className={styles.channelGrid}>
+        {!loading &&
+          !loadError &&
+          channels.map((channel) => (
+            <ChannelCard
+              key={channel.id}
+              channel={channel}
+              onEdit={(item) => {
+                if (actionsDisabled || submittingRef.current) return;
+
+                resetDialog();
+                setTeamName(item.name);
+                setEditingChannel(item);
+              }}
+              onDelete={(item) => {
+                if (actionsDisabled || submittingRef.current) return;
+
+                resetDialog();
+                setPendingAction({
+                  type: 'delete',
+                  channel: item,
+                });
+              }}
+              onLeave={(item) => {
+                if (actionsDisabled || submittingRef.current) return;
+
+                resetDialog();
+                setPendingAction({
+                  type: 'leave',
+                  channel: item,
+                });
+              }}
+            />
+          ))}
+
+        <button
+          type="button"
+          className={styles.actionCard}
+          disabled={actionsDisabled}
+          onClick={openCreateDialog}
+        >
           <span className={styles.actionPreview} aria-hidden="true">
-            <span className={styles.actionIcon}><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></svg></span>
+            <span className={styles.actionIcon}>
+              <svg viewBox="0 0 24 24">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </span>
           </span>
-          <span className={styles.actionFooter}><strong>Create</strong><small>New channel</small></span>
+
+          <span className={styles.actionFooter}>
+            <strong>Create</strong>
+            <small>New channel</small>
+          </span>
         </button>
 
         <Link to="/invitations" className={styles.actionCard}>
           <span className={styles.actionPreview} aria-hidden="true">
-            <span className={`${styles.actionIcon} ${styles.actionIconFilled}`}><GroupIcon /></span>
+            <span
+              className={`${styles.actionIcon} ${styles.actionIconFilled}`}
+            >
+              <GroupIcon />
+            </span>
           </span>
-          <span className={styles.actionFooter}><strong>Join</strong><small>Existing channel</small></span>
+
+          <span className={styles.actionFooter}>
+            <strong>Join</strong>
+            <small>Existing channel</small>
+          </span>
         </Link>
       </div>
 
       {createOpen && (
-        <div className={styles.modalBackdrop} role="presentation" onMouseDown={() => setCreateOpen(false)}>
-          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="create-team-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div
+          className={styles.modalBackdrop}
+          role="presentation"
+          onMouseDown={closeDialogs}
+        >
+          <div
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="create-team-title"
+            aria-busy={saving}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
             <h2 id="create-team-title">Create a channel</h2>
-            {dialogError && <p className={styles.error} role="alert">{dialogError}</p>}
+
+            {dialogError && (
+              <p className={styles.error} role="alert">
+                {dialogError}
+              </p>
+            )}
+
             <form onSubmit={createTeam}>
               <label htmlFor="team-name">Channel name</label>
+
               <input
                 id="team-name"
                 value={teamName}
                 onChange={(event) => setTeamName(event.target.value)}
-                maxLength={60}
-                minLength={1}
+                disabled={saving || needsReload}
+                required
                 autoFocus
                 placeholder="Enter a name"
               />
+
               <div className={styles.modalActions}>
-                <button type="button" className={styles.cancelButton} onClick={() => setCreateOpen(false)}>Cancel</button>
-                <button type="submit" className={styles.submitButton} disabled={saving || !teamName.trim()}>
+                <button
+                  type="button"
+                  className={styles.cancelButton}
+                  disabled={saving}
+                  onClick={closeDialogs}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className={styles.submitButton}
+                  disabled={actionsDisabled || !teamName.trim()}
+                >
                   {saving ? 'Creating...' : 'Create channel'}
                 </button>
               </div>
@@ -354,17 +857,70 @@ export function TeamsPage() {
           </div>
         </div>
       )}
+
       {editingChannel && (
-        <div className={styles.modalBackdrop} role="presentation" onMouseDown={() => setEditingChannel(null)}>
-          <div className={styles.modal} role="dialog" aria-modal="true" aria-labelledby="edit-team-title" onMouseDown={(event) => event.stopPropagation()}>
+        <div
+          className={styles.modalBackdrop}
+          role="presentation"
+          onMouseDown={closeDialogs}
+        >
+          <div
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="edit-team-title"
+            aria-busy={saving}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
             <h2 id="edit-team-title">Edit channel</h2>
-            {dialogError && <p className={styles.error} role="alert">{dialogError}</p>}
+
+            {dialogError && (
+              <p className={styles.error} role="alert">
+                {dialogError}
+              </p>
+            )}
+
+            {renameConflict && (
+              <button
+                type="button"
+                disabled={saving || needsReload}
+                onClick={() => void loadLatestVersion()}
+              >
+                {saving ? 'Loading...' : 'Load latest version'}
+              </button>
+            )}
+
             <form onSubmit={editTeam}>
               <label htmlFor="edit-team-name">Channel name</label>
-              <input id="edit-team-name" value={teamName} onChange={(event) => setTeamName(event.target.value)} maxLength={60} minLength={1} autoFocus />
+
+              <input
+                id="edit-team-name"
+                value={teamName}
+                onChange={(event) => setTeamName(event.target.value)}
+                disabled={saving || needsReload}
+                required
+                autoFocus
+              />
+
               <div className={styles.modalActions}>
-                <button type="button" className={styles.cancelButton} onClick={() => setEditingChannel(null)}>Cancel</button>
-                <button type="submit" className={styles.submitButton} disabled={saving || !teamName.trim()}>
+                <button
+                  type="button"
+                  className={styles.cancelButton}
+                  disabled={saving}
+                  onClick={closeDialogs}
+                >
+                  Cancel
+                </button>
+
+                <button
+                  type="submit"
+                  className={styles.submitButton}
+                  disabled={
+                    actionsDisabled ||
+                    renameConflict ||
+                    !teamName.trim()
+                  }
+                >
                   {saving ? 'Saving...' : 'Save changes'}
                 </button>
               </div>
@@ -372,20 +928,60 @@ export function TeamsPage() {
           </div>
         </div>
       )}
+
       {pendingAction && (
-        <div className={styles.modalBackdrop} role="presentation" onMouseDown={() => setPendingAction(null)}>
-          <div className={styles.modal} role="alertdialog" aria-modal="true" aria-labelledby="confirm-channel-action" onMouseDown={(event) => event.stopPropagation()}>
-            <h2 id="confirm-channel-action">{pendingAction.type === 'delete' ? 'Delete channel?' : 'Leave channel?'}</h2>
+        <div
+          className={styles.modalBackdrop}
+          role="presentation"
+          onMouseDown={closeDialogs}
+        >
+          <div
+            className={styles.modal}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="confirm-channel-action"
+            aria-busy={saving}
+            onMouseDown={(event) => event.stopPropagation()}
+          >
+            <h2 id="confirm-channel-action">
+              {pendingAction.type === 'delete'
+                ? 'Delete channel?'
+                : 'Leave channel?'}
+            </h2>
+
             <p>
               {pendingAction.type === 'delete'
                 ? `This will permanently delete ${pendingAction.channel.name} and its associated data.`
                 : `You will lose access to ${pendingAction.channel.name}.`}
             </p>
-            {dialogError && <p className={styles.error} role="alert">{dialogError}</p>}
+
+            {dialogError && (
+              <p className={styles.error} role="alert">
+                {dialogError}
+              </p>
+            )}
+
             <div className={styles.modalActions}>
-              <button type="button" className={styles.cancelButton} onClick={() => setPendingAction(null)}>Cancel</button>
-              <button type="button" className={styles.dangerButton} disabled={saving} onClick={() => void performPendingAction()}>
-                {saving ? 'Working...' : pendingAction.type === 'delete' ? 'Delete channel' : 'Leave channel'}
+              <button
+                type="button"
+                className={styles.cancelButton}
+                disabled={saving}
+                onClick={closeDialogs}
+              >
+                Cancel
+              </button>
+
+              <button
+                type="button"
+                className={styles.dangerButton}
+                disabled={actionsDisabled}
+                onClick={() => void performPendingAction()}
+              >
+                {saving
+                  ? 'Working...'
+                  : pendingAction.type === 'delete'
+                    ? 'Delete channel'
+                    : 'Leave channel'}
               </button>
             </div>
           </div>
@@ -396,53 +992,2370 @@ export function TeamsPage() {
 }
 
 export function TeamPage() {
+  const { teamId: rawTeamId } = useParams();
+  const teamId = Number(rawTeamId);
+
+  if (
+    !rawTeamId ||
+    !/^[1-9]\d*$/.test(rawTeamId) ||
+    !Number.isSafeInteger(teamId)
+  ) {
+    return (
+      <section className={styles.page}>
+        <h1 className={styles.title}>Team</h1>
+        <p className={styles.error} role="alert">
+          Invalid team ID.
+        </p>
+        <Link to="/teams">Back to teams</Link>
+      </section>
+    );
+  }
+
+  // Reset page state when navigating directly between teams.
+  return <TeamPageContent key={teamId} teamId={teamId} />;
+}
+
+function TeamPageContent({ teamId }: { teamId: number }) {
+  const { isSystemAdmin } = useAuth();
+
+  const [team, setTeam] = useState<TeamWithRole | null>(null);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [name, setName] = useState('');
+  const [description, setDescription] = useState('');
+  const [targetDate, setTargetDate] = useState('');
+  const [status, setStatus] = useState<ProjectStatus>('ACTIVE');
+
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [createdProject, setCreatedProject] = useState<Project | null>(
+    null,
+  );
+
+  const submittingRef = useRef(false);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    setLoading(true);
+    setLoadError('');
+
+    Promise.all([
+      teamsApi.get(teamId),
+      projectsApi.listForTeam(teamId, includeArchived),
+    ])
+      .then(([loadedTeam, loadedProjects]) => {
+        if (!active) return;
+
+        setTeam(loadedTeam);
+        setProjects(loadedProjects);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+
+        setLoadError(
+          error instanceof Error
+            ? `Could not load this team: ${error.message}`
+            : 'Could not load this team.',
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [teamId, includeArchived, reloadKey]);
+
+  const canManage =
+    isSystemAdmin || team?.myRole === 'LEAD';
+
+  async function createProject(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+
+    if (
+      submittingRef.current ||
+      loading ||
+      loadError ||
+      !canManage
+    ) {
+      return;
+    }
+
+    const cleanedName = name.trim();
+    const cleanedDescription = description.trim();
+
+    setFormError('');
+
+    // Match the backend's Unicode code-point length checks.
+    if (!cleanedName) {
+      setFormError('Project name is required.');
+      return;
+    }
+
+    if (Array.from(cleanedName).length > 100) {
+      setFormError(
+        'Project name must be at most 100 characters.',
+      );
+      return;
+    }
+
+    if (Array.from(cleanedDescription).length > 2000) {
+      setFormError(
+        'Description must be at most 2,000 characters.',
+      );
+      return;
+    }
+
+    submittingRef.current = true;
+    setSaving(true);
+    setNotice('');
+    setCreatedProject(null);
+
+    try {
+      const created = await projectsApi.create(teamId, {
+        name: cleanedName,
+        description: cleanedDescription || undefined,
+        targetDate: targetDate || undefined,
+        status,
+      });
+
+      if (!mountedRef.current) return;
+
+      setName('');
+      setDescription('');
+      setTargetDate('');
+      setStatus('ACTIVE');
+
+      setCreatedProject(created);
+      setNotice(`Created project "${created.name}".`);
+
+      // Reload from the server rather than inventing list ordering.
+      setReloadKey((current) => current + 1);
+    } catch (error: unknown) {
+      if (!mountedRef.current) return;
+
+      setFormError(
+        error instanceof Error
+          ? `Could not create project: ${error.message}`
+          : 'Could not create project.',
+      );
+    } finally {
+      submittingRef.current = false;
+
+      if (mountedRef.current) {
+        setSaving(false);
+      }
+    }
+  }
+
+  function changeStatus(value: string) {
+    if (
+      value === 'PLANNING' ||
+      value === 'ACTIVE' ||
+      value === 'ON_HOLD' ||
+      value === 'COMPLETED'
+    ) {
+      setStatus(value);
+    }
+  }
+
+  const roleLabel = team?.myRole === 'LEAD'
+    ? 'Team lead'
+    : team?.myRole === 'MEMBER'
+      ? 'Member'
+      : isSystemAdmin
+        ? 'System administrator — not a team member'
+        : 'No team membership';
+
   return (
-    <TodoPage
-      title="Team"
-      owner="Solomon"
-      api={['teamsApi.get', 'projectsApi.listForTeam', 'projectsApi.create', 'teamsApi.rename', 'teamsApi.delete']}
-      todos={['Team header with rename/delete (leads)', 'Project list with "show archived" toggle', 'Create project (leads)', 'Tabs/links: Members, Check-ins']}
-    />
+    <section className={styles.page}>
+      <p>
+        <Link to="/teams">Back to teams</Link>
+      </p>
+
+      <h1 className={styles.title}>
+        {team?.team.name ?? 'Team'}
+      </h1>
+
+      {notice && <p role="status">{notice}</p>}
+
+      {createdProject && (
+        <p>
+          <Link to={`/projects/${createdProject.projectId}`}>
+            Open {createdProject.name}
+          </Link>
+        </p>
+      )}
+
+      {loading ? (
+        <p role="status">Loading team and projects...</p>
+      ) : loadError ? (
+        <div>
+          <p className={styles.error} role="alert">
+            {loadError}
+          </p>
+
+          <button
+            type="button"
+            className={styles.cancelButton}
+            onClick={() => setReloadKey((current) => current + 1)}
+          >
+            Retry
+          </button>
+        </div>
+      ) : team ? (
+        <>
+          <p>Your role: {roleLabel}</p>
+
+          <nav
+            aria-label="Team navigation"
+            className={styles.modalActions}
+          >
+            <Link to={`/teams/${teamId}/members`}>
+              Members
+            </Link>
+            <Link to={`/teams/${teamId}/checkins`}>
+              Check-ins
+            </Link>
+          </nav>
+
+          <section aria-labelledby="team-projects-title">
+            <h2 id="team-projects-title">Projects</h2>
+
+            <div className={styles.modalActions}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={includeArchived}
+                  disabled={saving}
+                  onChange={(event) =>
+                    setIncludeArchived(event.target.checked)
+                  }
+                />
+                {' '}Show archived projects
+              </label>
+
+              <button
+                type="button"
+                className={styles.cancelButton}
+                disabled={saving}
+                onClick={() =>
+                  setReloadKey((current) => current + 1)
+                }
+              >
+                Refresh projects
+              </button>
+            </div>
+
+            {projects.length === 0 ? (
+              <p>
+                {includeArchived
+                  ? 'This team has no projects.'
+                  : 'This team has no unarchived projects.'}
+              </p>
+            ) : (
+              <ul aria-label="Team projects">
+                {projects.map((project) => (
+                  <li key={project.projectId}>
+                    <article
+                      aria-labelledby={`project-${project.projectId}`}
+                    >
+                      <h3 id={`project-${project.projectId}`}>
+                        <Link
+                          to={`/projects/${project.projectId}`}
+                        >
+                          {project.name}
+                        </Link>
+                      </h3>
+
+                      <p>
+                        Status:{' '}
+                        {project.status.replace(/_/g, ' ')}
+                        {project.archivedAt !== null &&
+                          ' · Archived'}
+                      </p>
+
+                      {project.description && (
+                        <p>{project.description}</p>
+                      )}
+
+                      <p>
+                        Target date:{' '}
+                        {project.targetDate ? (
+                          <time dateTime={project.targetDate}>
+                            {project.targetDate}
+                          </time>
+                        ) : (
+                          'Not set'
+                        )}
+                      </p>
+                    </article>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {canManage && (
+            <section aria-labelledby="create-project-title">
+              <h2 id="create-project-title">
+                Create a project
+              </h2>
+
+              {formError && (
+                <p className={styles.error} role="alert">
+                  {formError}
+                </p>
+              )}
+
+              <form onSubmit={createProject} aria-busy={saving}>
+                <fieldset disabled={saving}>
+                  <legend>Project details</legend>
+
+                  <p>
+                    <label htmlFor="project-name">
+                      Name — required, up to 100 characters
+                    </label>
+                    <br />
+                    <input
+                      id="project-name"
+                      name="name"
+                      value={name}
+                      onChange={(event) =>
+                        setName(event.target.value)
+                      }
+                      required
+                    />
+                  </p>
+
+                  <p>
+                    <label htmlFor="project-description">
+                      Description — up to 2,000 characters
+                    </label>
+                    <br />
+                    <textarea
+                      id="project-description"
+                      name="description"
+                      value={description}
+                      onChange={(event) =>
+                        setDescription(event.target.value)
+                      }
+                      rows={4}
+                    />
+                  </p>
+
+                  <p>
+                    <label htmlFor="project-target-date">
+                      Target date — optional
+                    </label>
+                    <br />
+                    <input
+                      id="project-target-date"
+                      name="targetDate"
+                      type="date"
+                      value={targetDate}
+                      onChange={(event) =>
+                        setTargetDate(event.target.value)
+                      }
+                    />
+                  </p>
+
+                  <p>
+                    <label htmlFor="project-status">
+                      Initial status
+                    </label>
+                    <br />
+                    <select
+                      id="project-status"
+                      name="status"
+                      value={status}
+                      onChange={(event) =>
+                        changeStatus(event.target.value)
+                      }
+                    >
+                      <option value="PLANNING">Planning</option>
+                      <option value="ACTIVE">Active</option>
+                      <option value="ON_HOLD">On hold</option>
+                      <option value="COMPLETED">Completed</option>
+                    </select>
+                  </p>
+
+                  <button
+                    type="submit"
+                    className={styles.submitButton}
+                    disabled={saving || !name.trim()}
+                  >
+                    {saving ? 'Creating...' : 'Create project'}
+                  </button>
+                </fieldset>
+              </form>
+            </section>
+          )}
+        </>
+      ) : null}
+    </section>
   );
 }
 
 export function TeamMembersPage() {
-  const { teamId: teamIdParam } = useParams();
-  const teamId = Number(teamIdParam);
-  const validTeamId = Number.isSafeInteger(teamId) && teamId > 0 ? teamId : null;
-  const { isSystemAdmin, roleIn } = useAuth();
-  const canInvite = validTeamId !== null && (isSystemAdmin || roleIn(validTeamId) === 'LEAD');
+  const { teamId: rawTeamId } = useParams();
+  const { me } = useAuth();
+
+  const teamId = Number(rawTeamId);
+
+  if (
+    !rawTeamId ||
+    !/^[1-9]\d*$/.test(rawTeamId) ||
+    !Number.isSafeInteger(teamId)
+  ) {
+    return (
+      <section className={styles.page}>
+        <h1 className={styles.title}>Team members</h1>
+
+        <p className={styles.error} role="alert">
+          Invalid team ID.
+        </p>
+
+        <Link to="/teams">Back to teams</Link>
+      </section>
+    );
+  }
+
+  return (
+    <TeamMembersContent
+      key={`${teamId}:${me?.user.userId ?? 'signed-out'}`}
+      teamId={teamId}
+    />
+  );
+}
+
+function TeamMembersContent({ teamId }: { teamId: number }) {
+  const { me, setMe, isSystemAdmin } = useAuth();
+  const navigate = useNavigate();
+
+  const [team, setTeam] = useState<TeamWithRole | null>(null);
   const [members, setMembers] = useState<Membership[]>([]);
-  const [invitations, setInvitations] = useState<Invitation[]>([]);
-  const [email, setEmail] = useState('');
-  const [role, setRole] = useState<TeamRole>('MEMBER');
-  const [emailError, setEmailError] = useState('');
-  const [pageError, setPageError] = useState('');
-  const [success, setSuccess] = useState('');
+  const [selectedRoles, setSelectedRoles] = useState<
+    Record<number, TeamRole>
+  >({});
+
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+  const [needsReload, setNeedsReload] = useState(false);
+
+  const [pendingOperation, setPendingOperation] = useState<{
+    userId: number;
+    type: 'role' | 'remove' | 'leave';
+  } | null>(null);
+
+  const [memberToRemove, setMemberToRemove] =
+    useState<Membership | null>(null);
+
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+
+  const [conflict, setConflict] = useState<{
+    memberName: string;
+    latest: string | null;
+  } | null>(null);
+
+  const submittingRef = useRef(false);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
-    if (validTeamId === null) {
-      setPageError('This team could not be found.');
-      setLoading(false);
+
+    setLoading(true);
+    setLoadError('');
+
+    Promise.all([
+      teamsApi.get(teamId),
+      teamsApi.listMembers(teamId),
+      authApi.me(),
+    ])
+      .then(([loadedTeam, loadedMembers, updatedMe]) => {
+        if (!active) return;
+
+        const roles: Record<number, TeamRole> = {};
+
+        for (const member of loadedMembers) {
+          roles[member.userId] = member.role;
+        }
+
+        setTeam(loadedTeam);
+        setMembers(loadedMembers);
+        setSelectedRoles(roles);
+        setNeedsReload(false);
+        setConflict(null);
+        setMemberToRemove(null);
+        setLeaveConfirmOpen(false);
+        setMe(updatedMe);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+
+        setLoadError(
+          error instanceof Error
+            ? `Could not load team members: ${error.message}`
+            : 'Could not load team members.',
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [teamId, reloadKey, setMe]);
+
+  const canManage =
+    isSystemAdmin || team?.myRole === 'LEAD';
+
+  const myMembership = members.find(
+    (member) => member.userId === me?.user.userId,
+  );
+
+  const busy = pendingOperation !== null;
+
+  const editingDisabled =
+    busy ||
+    loading ||
+    needsReload ||
+    conflict !== null ||
+    memberToRemove !== null ||
+    leaveConfirmOpen;
+
+  function reloadMembers() {
+    if (submittingRef.current) return;
+
+    setActionError('');
+    setMemberToRemove(null);
+    setLeaveConfirmOpen(false);
+    setReloadKey((current) => current + 1);
+  }
+
+  function selectRole(userId: number, value: string) {
+    if (value !== 'MEMBER' && value !== 'LEAD') return;
+
+    setSelectedRoles((current) => ({
+      ...current,
+      [userId]: value,
+    }));
+  }
+
+  async function changeRole(member: Membership) {
+    const newRole = selectedRoles[member.userId];
+
+    if (
+      submittingRef.current ||
+      editingDisabled ||
+      loadError ||
+      !canManage ||
+      !newRole ||
+      newRole === member.role
+    ) {
       return;
     }
 
-    Promise.all([
-      teamsApi.listMembers(validTeamId),
-      teamsApi.listInvitations(validTeamId),
-    ])
-      .then(([loadedMembers, loadedInvitations]) => {
+    submittingRef.current = true;
+    setPendingOperation({
+      userId: member.userId,
+      type: 'role',
+    });
+    setActionError('');
+    setNotice('');
+    setConflict(null);
+
+    try {
+      await teamsApi.changeRole(
+        teamId,
+        member.userId,
+        newRole,
+        member.version,
+      );
+
+      if (!mountedRef.current) return;
+
+      setNotice(`Updated the role for ${member.displayName}.`);
+      setNeedsReload(true);
+      setReloadKey((current) => current + 1);
+    } catch (error: unknown) {
+      if (!mountedRef.current) return;
+
+      if (error instanceof ApiError) {
+        switch (error.code) {
+          case 'VERSION_CONFLICT':
+            setNeedsReload(true);
+            setConflict({
+              memberName: member.displayName,
+              latest: describeMembershipConflict(
+                error.current,
+                teamId,
+                member.userId,
+              ),
+            });
+            break;
+
+          case 'INVALID_STATE':
+            setActionError(error.message);
+            break;
+
+          case 'FORBIDDEN':
+            setNeedsReload(true);
+            setActionError(
+              'You no longer have permission to change team roles. ' +
+                'Reload the member list to refresh your access.',
+            );
+            break;
+
+          case 'NOT_FOUND':
+            setNeedsReload(true);
+            setActionError(
+              'The team or membership no longer exists. ' +
+                'Reload the member list.',
+            );
+            break;
+
+          case 'TIMEOUT':
+          case 'NETWORK':
+            setNeedsReload(true);
+            setActionError(
+              'Connection problem. The change may or may not have ' +
+                'been saved. Reload the member list before trying again.',
+            );
+            break;
+
+          default:
+            setNeedsReload(true);
+            setActionError(
+              `Could not confirm the role change: ${error.message} ` +
+                'Reload before trying again.',
+            );
+        }
+      } else {
+        setNeedsReload(true);
+        setActionError(
+          'Could not confirm the role change. ' +
+            'Reload the member list before trying again.',
+        );
+      }
+    } finally {
+      submittingRef.current = false;
+
+      if (mountedRef.current) {
+        setPendingOperation(null);
+      }
+    }
+  }
+
+  async function removeMember() {
+    if (
+      submittingRef.current ||
+      loading ||
+      loadError ||
+      needsReload ||
+      conflict !== null ||
+      leaveConfirmOpen ||
+      !canManage ||
+      !memberToRemove ||
+      memberToRemove.userId === me?.user.userId
+    ) {
+      return;
+    }
+
+    const target = memberToRemove;
+
+    submittingRef.current = true;
+    setPendingOperation({
+      userId: target.userId,
+      type: 'remove',
+    });
+    setActionError('');
+    setNotice('');
+
+    try {
+      await teamsApi.removeMember(teamId, target.userId);
+
+      if (!mountedRef.current) return;
+
+      setMemberToRemove(null);
+      setNotice(`Removed ${target.displayName} from the team.`);
+      setNeedsReload(true);
+      setReloadKey((current) => current + 1);
+    } catch (error: unknown) {
+      if (!mountedRef.current) return;
+
+      if (error instanceof ApiError) {
+        switch (error.code) {
+          case 'INVALID_STATE':
+            setActionError(error.message);
+            break;
+
+          case 'FORBIDDEN':
+            setMemberToRemove(null);
+            setNeedsReload(true);
+            setActionError(
+              'You no longer have permission to remove members. ' +
+                'Reload the member list to refresh your access.',
+            );
+            break;
+
+          case 'NOT_FOUND':
+            setMemberToRemove(null);
+            setNeedsReload(true);
+            setActionError(
+              'The team or membership no longer exists. ' +
+                'Reload the member list.',
+            );
+            break;
+
+          case 'TIMEOUT':
+          case 'NETWORK':
+            setMemberToRemove(null);
+            setNeedsReload(true);
+            setActionError(
+              'Connection problem. The removal may or may not have ' +
+                'completed. Reload the member list before trying again.',
+            );
+            break;
+
+          default:
+            setMemberToRemove(null);
+            setNeedsReload(true);
+            setActionError(
+              `Could not confirm the removal: ${error.message} ` +
+                'Reload before trying again.',
+            );
+        }
+      } else {
+        setMemberToRemove(null);
+        setNeedsReload(true);
+        setActionError(
+          'Could not confirm the removal. ' +
+            'Reload the member list before trying again.',
+        );
+      }
+    } finally {
+      submittingRef.current = false;
+
+      if (mountedRef.current) {
+        setPendingOperation(null);
+      }
+    }
+  }
+
+  async function leaveTeam() {
+    if (
+      submittingRef.current ||
+      loading ||
+      loadError ||
+      needsReload ||
+      conflict !== null ||
+      memberToRemove !== null ||
+      !leaveConfirmOpen ||
+      !myMembership ||
+      !me
+    ) {
+      return;
+    }
+
+    submittingRef.current = true;
+    setPendingOperation({
+      userId: me.user.userId,
+      type: 'leave',
+    });
+    setActionError('');
+    setNotice('');
+
+    try {
+      await teamsApi.leave(teamId);
+
+      if (!mountedRef.current) return;
+
+      // The backend confirmed departure. Remove the cached role
+      // without requesting data from a team we may no longer access.
+      setMe({
+        ...me,
+        teams: me.teams.filter(
+          (membership) => membership.teamId !== teamId,
+        ),
+      });
+
+      setLeaveConfirmOpen(false);
+      setNeedsReload(true);
+      navigate('/teams', { replace: true });
+    } catch (error: unknown) {
+      if (!mountedRef.current) return;
+
+      if (
+        error instanceof ApiError &&
+        error.code === 'INVALID_STATE'
+      ) {
+        setActionError(
+          `${error.message} Promote another member to lead before leaving.`,
+        );
+      } else {
+        setLeaveConfirmOpen(false);
+        setNeedsReload(true);
+
+        if (
+          error instanceof ApiError &&
+          (error.code === 'TIMEOUT' || error.code === 'NETWORK')
+        ) {
+          setActionError(
+            'Connection problem. Your departure may or may not have ' +
+              'completed. Reload the member list before trying again. ' +
+              'If access is denied, return to My Channels to check your teams.',
+          );
+        } else {
+          setActionError(
+            error instanceof Error
+              ? `Could not leave the team: ${error.message} ` +
+                  'Reload your membership information before retrying.'
+              : 'Could not leave the team. Reload before retrying.',
+          );
+        }
+      }
+    } finally {
+      submittingRef.current = false;
+
+      if (mountedRef.current) {
+        setPendingOperation(null);
+      }
+    }
+  }
+
+  return (
+    <section className={styles.page}>
+      <p>
+        <Link to="/teams">My Channels</Link>
+        {' · '}
+        <Link to={`/teams/${teamId}`}>Back to team</Link>
+      </p>
+
+      <h1 className={styles.title}>
+        {team ? `${team.team.name}: members` : 'Team members'}
+      </h1>
+
+      {notice && <p role="status">{notice}</p>}
+
+      {actionError && (
+        <p className={styles.error} role="alert">
+          {actionError}
+        </p>
+      )}
+
+      {conflict && (
+        <section
+          aria-labelledby="membership-conflict-title"
+          role="alert"
+        >
+          <h2 id="membership-conflict-title">
+            Membership changed
+          </h2>
+
+          <p>
+            Someone else changed the membership for{' '}
+            {conflict.memberName}. Your requested change was not saved.
+          </p>
+
+          {conflict.latest && <p>{conflict.latest}</p>}
+
+          <p>
+            Reload the latest data, review it, and select the role again
+            if you still want to make the change.
+          </p>
+        </section>
+      )}
+
+      <button
+        type="button"
+        className={styles.cancelButton}
+        disabled={loading || busy}
+        onClick={reloadMembers}
+      >
+        {loading ? 'Loading...' : 'Reload members and permissions'}
+      </button>
+
+      {memberToRemove && !loading && !loadError && (
+        <section
+          aria-labelledby="remove-member-title"
+          aria-describedby="remove-member-description"
+          aria-busy={pendingOperation?.type === 'remove'}
+        >
+          <h2 id="remove-member-title">
+            Remove {memberToRemove.displayName}?
+          </h2>
+
+          <p id="remove-member-description">
+            This removes their membership in this team. It does not
+            delete their account or memberships in other teams.
+            They would need a new invitation to rejoin.
+          </p>
+
+          {memberToRemove.role === 'LEAD' && (
+            <p>
+              This person is a team lead. The server will reject
+              removal if it would leave the team without a lead.
+            </p>
+          )}
+
+          <div className={styles.modalActions}>
+            <button
+              type="button"
+              className={styles.cancelButton}
+              disabled={busy}
+              onClick={() => setMemberToRemove(null)}
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              className={styles.dangerButton}
+              disabled={busy || needsReload || !canManage}
+              onClick={() => void removeMember()}
+            >
+              {pendingOperation?.type === 'remove'
+                ? 'Removing...'
+                : 'Confirm removal'}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {loading ? (
+        <p role="status">Loading team members...</p>
+      ) : loadError ? (
+        <p className={styles.error} role="alert">
+          {loadError}
+        </p>
+      ) : (
+        <>
+          <p>
+            {canManage
+              ? 'You can manage member roles and remove members. The team must retain at least one lead.'
+              : 'You can view members. Only team leads and administrators can manage memberships.'}
+          </p>
+
+          {myMembership && (
+            <section aria-labelledby="leave-team-heading">
+              <h2 id="leave-team-heading">Your membership</h2>
+
+              {!leaveConfirmOpen ? (
+                <button
+                  type="button"
+                  className={styles.dangerButton}
+                  disabled={editingDisabled}
+                  onClick={() => {
+                    setActionError('');
+                    setNotice('');
+                    setLeaveConfirmOpen(true);
+                  }}
+                >
+                  Leave team
+                </button>
+              ) : (
+                <section
+                  aria-labelledby="confirm-leave-heading"
+                  aria-busy={pendingOperation?.type === 'leave'}
+                >
+                  <h3 id="confirm-leave-heading">
+                    Leave {team?.team.name ?? 'this team'}?
+                  </h3>
+
+                  <p>
+                    Your membership will be removed. You will need a
+                    new invitation to rejoin. Your account and
+                    memberships in other teams will remain unchanged.
+                  </p>
+
+                  {isSystemAdmin && (
+                    <p>
+                      Leaving removes your team membership, but your
+                      system administrator access remains.
+                    </p>
+                  )}
+
+                  {myMembership.role === 'LEAD' && (
+                    <p>
+                      Another lead must remain in the team. If you are
+                      the only lead, promote another member before
+                      leaving.
+                    </p>
+                  )}
+
+                  <div className={styles.modalActions}>
+                    <button
+                      type="button"
+                      className={styles.cancelButton}
+                      disabled={busy}
+                      onClick={() => setLeaveConfirmOpen(false)}
+                    >
+                      Cancel
+                    </button>
+
+                    <button
+                      type="button"
+                      className={styles.dangerButton}
+                      disabled={busy || needsReload}
+                      onClick={() => void leaveTeam()}
+                    >
+                      {pendingOperation?.type === 'leave'
+                        ? 'Leaving...'
+                        : 'Confirm departure'}
+                    </button>
+                  </div>
+                </section>
+              )}
+            </section>
+          )}
+
+          {members.length === 0 ? (
+            <p>No members were returned for this team.</p>
+          ) : (
+            <ul aria-label="Team members">
+              {members.map((member) => {
+                const selectedRole =
+                  selectedRoles[member.userId] ?? member.role;
+
+                const savingRole =
+                  pendingOperation?.type === 'role' &&
+                  pendingOperation.userId === member.userId;
+
+                const removingMember =
+                  pendingOperation?.type === 'remove' &&
+                  pendingOperation.userId === member.userId;
+
+                const leaving =
+                  pendingOperation?.type === 'leave' &&
+                  pendingOperation.userId === member.userId;
+
+                const joinedAt = new Date(member.joinedAt);
+
+                const joinedLabel = Number.isNaN(joinedAt.getTime())
+                  ? 'Unavailable'
+                  : joinedAt.toLocaleDateString();
+
+                return (
+                  <li key={member.membershipId}>
+                    <article
+                      aria-labelledby={`member-${member.membershipId}`}
+                      aria-busy={
+                        savingRole || removingMember || leaving
+                      }
+                    >
+                      <h2 id={`member-${member.membershipId}`}>
+                        {member.displayName}
+                        {member.userId === me?.user.userId
+                          ? ' (you)'
+                          : ''}
+                      </h2>
+
+                      <p>
+                        Current role:{' '}
+                        {member.role === 'LEAD'
+                          ? 'Team lead'
+                          : 'Member'}
+                      </p>
+
+                      <p>
+                        Joined:{' '}
+                        <time dateTime={member.joinedAt}>
+                          {joinedLabel}
+                        </time>
+                      </p>
+
+                      {canManage && (
+                        <div className={styles.modalActions}>
+                          <label
+                            htmlFor={`role-${member.membershipId}`}
+                          >
+                            Role for {member.displayName}
+                          </label>
+
+                          <select
+                            id={`role-${member.membershipId}`}
+                            value={selectedRole}
+                            disabled={editingDisabled}
+                            onChange={(event) =>
+                              selectRole(
+                                member.userId,
+                                event.target.value,
+                              )
+                            }
+                          >
+                            <option value="MEMBER">Member</option>
+                            <option value="LEAD">Team lead</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            className={styles.submitButton}
+                            disabled={
+                              editingDisabled ||
+                              selectedRole === member.role
+                            }
+                            onClick={() => void changeRole(member)}
+                            aria-label={`Save role for ${member.displayName}`}
+                          >
+                            {savingRole ? 'Saving...' : 'Save role'}
+                          </button>
+
+                          {member.userId !== me?.user.userId && (
+                            <button
+                              type="button"
+                              className={styles.dangerButton}
+                              disabled={editingDisabled}
+                              aria-label={`Remove ${member.displayName} from the team`}
+                              onClick={() => {
+                                setActionError('');
+                                setNotice('');
+                                setMemberToRemove(member);
+                              }}
+                            >
+                              {removingMember
+                                ? 'Removing...'
+                                : 'Remove member'}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </article>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+
+          {canManage && (
+            <>
+              <TeamInvitationsSection teamId={teamId} />
+              <TeamAuditLogSection teamId={teamId} />
+            </>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+function TeamInvitationsSection({ teamId }: { teamId: number }) {
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [email, setEmail] = useState('');
+  const [role, setRole] = useState<TeamRole>('MEMBER');
+
+  const [pendingOperation, setPendingOperation] = useState<
+    | { type: 'send' }
+    | { type: 'revoke'; invitationId: number }
+    | null
+  >(null);
+
+  const [invitationToRevoke, setInvitationToRevoke] =
+    useState<Invitation | null>(null);
+
+  const [actionError, setActionError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<
+    Record<string, string>
+  >({});
+  const [notice, setNotice] = useState('');
+  const [needsReview, setNeedsReview] = useState(false);
+
+  const submittingRef = useRef(false);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    setLoading(true);
+    setLoadError('');
+
+    teamsApi
+      .listInvitations(teamId)
+      .then((items) => {
         if (!active) return;
-        setMembers(loadedMembers);
-        setInvitations(loadedInvitations);
+
+        setInvitations(items);
+        setNeedsReview(false);
+        setInvitationToRevoke(null);
       })
       .catch((error: unknown) => {
+        if (!active) return;
+
+        if (
+          error instanceof ApiError &&
+          error.code === 'FORBIDDEN'
+        ) {
+          setNeedsReview(true);
+          setLoadError(
+            'You do not have permission to view this team’s ' +
+              'invitations. Reload members and permissions to ' +
+              'refresh your access.',
+          );
+        } else {
+          setLoadError(
+            error instanceof Error
+              ? `Could not load invitations: ${error.message}`
+              : 'Could not load invitations.',
+          );
+        }
+      })
+      .finally(() => {
         if (active) {
-          setPageError(error instanceof Error ? error.message : 'Could not load team members.');
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [teamId, reloadKey]);
+
+  const busy = pendingOperation !== null;
+  const sending = pendingOperation?.type === 'send';
+  const revoking = pendingOperation?.type === 'revoke';
+
+  const actionsDisabled =
+    busy || loading || needsReview || Boolean(loadError);
+
+  const formDisabled =
+    actionsDisabled || invitationToRevoke !== null;
+
+  function refreshInvitations() {
+    if (submittingRef.current) return;
+
+    setInvitationToRevoke(null);
+    setReloadKey((current) => current + 1);
+  }
+
+  function handleMutationError(
+    error: unknown,
+    action: 'send' | 'revoke',
+  ) {
+    const description =
+      action === 'send'
+        ? 'invitation creation'
+        : 'invitation revocation';
+
+    if (error instanceof ApiError) {
+      switch (error.code) {
+        case 'VALIDATION_FAILED':
+          if (action === 'send') {
+            setFieldErrors(error.fields);
+          }
+          setActionError(error.message);
+          break;
+
+        case 'INVALID_STATE':
+        case 'NOT_FOUND':
+          setInvitationToRevoke(null);
+          setNeedsReview(true);
+          setActionError(error.message);
+          setReloadKey((current) => current + 1);
+          break;
+
+        case 'FORBIDDEN':
+          setInvitationToRevoke(null);
+          setNeedsReview(true);
+          setActionError(
+            'You no longer have permission to manage invitations. ' +
+              'Use “Reload members and permissions” above to ' +
+              'refresh your access.',
+          );
+          break;
+
+        case 'TIMEOUT':
+        case 'NETWORK':
+          setInvitationToRevoke(null);
+          setNeedsReview(true);
+          setActionError(
+            `Connection problem. Could not confirm ${description}. ` +
+              'Refresh the invitation history and review the current ' +
+              'status before trying again.',
+          );
+          break;
+
+        default:
+          setInvitationToRevoke(null);
+          setNeedsReview(true);
+          setActionError(
+            `Could not confirm ${description}: ${error.message} ` +
+              'Refresh the invitation history before trying again.',
+          );
+      }
+    } else {
+      setInvitationToRevoke(null);
+      setNeedsReview(true);
+      setActionError(
+        `Could not confirm ${description}. ` +
+          'Refresh the invitation history before trying again.',
+      );
+    }
+  }
+
+  async function sendInvitation(
+    event: FormEvent<HTMLFormElement>,
+  ) {
+    event.preventDefault();
+
+    if (submittingRef.current || formDisabled) return;
+
+    const cleanedEmail = email.trim();
+
+    setActionError('');
+    setFieldErrors({});
+    setNotice('');
+
+    if (!cleanedEmail) {
+      setFieldErrors({
+        email: 'Email address is required.',
+      });
+      return;
+    }
+
+    if (cleanedEmail.length > 254) {
+      setFieldErrors({
+        email: 'Email address must be at most 254 characters.',
+      });
+      return;
+    }
+
+    submittingRef.current = true;
+    setPendingOperation({ type: 'send' });
+
+    try {
+      const created = await teamsApi.invite(
+        teamId,
+        cleanedEmail,
+        role,
+      );
+
+      if (!mountedRef.current) return;
+
+      setEmail('');
+      setRole('MEMBER');
+      setNotice(
+        `Created an invitation for ${created.inviteeEmail}.`,
+      );
+
+      setNeedsReview(true);
+      setReloadKey((current) => current + 1);
+    } catch (error: unknown) {
+      if (mountedRef.current) {
+        handleMutationError(error, 'send');
+      }
+    } finally {
+      submittingRef.current = false;
+
+      if (mountedRef.current) {
+        setPendingOperation(null);
+      }
+    }
+  }
+
+  async function revokeInvitation() {
+    if (
+      submittingRef.current ||
+      actionsDisabled ||
+      !invitationToRevoke ||
+      invitationToRevoke.status !== 'PENDING'
+    ) {
+      return;
+    }
+
+    const target = invitationToRevoke;
+
+    submittingRef.current = true;
+    setPendingOperation({
+      type: 'revoke',
+      invitationId: target.invitationId,
+    });
+    setActionError('');
+    setNotice('');
+    setFieldErrors({});
+
+    try {
+      await teamsApi.revokeInvitation(
+        teamId,
+        target.invitationId,
+      );
+
+      if (!mountedRef.current) return;
+
+      setInvitationToRevoke(null);
+      setNotice(
+        `Revoked the invitation for ${target.inviteeEmail}.`,
+      );
+
+      // Reload the saved status and response timestamp.
+      setNeedsReview(true);
+      setReloadKey((current) => current + 1);
+    } catch (error: unknown) {
+      if (mountedRef.current) {
+        handleMutationError(error, 'revoke');
+      }
+    } finally {
+      submittingRef.current = false;
+
+      if (mountedRef.current) {
+        setPendingOperation(null);
+      }
+    }
+  }
+
+  function selectRole(value: string) {
+    if (value === 'MEMBER' || value === 'LEAD') {
+      setRole(value);
+    }
+  }
+
+  function formatTimestamp(value: string) {
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+      ? 'Unavailable'
+      : date.toLocaleString();
+  }
+
+  return (
+    <section aria-labelledby="team-invitations-title">
+      <h2 id="team-invitations-title">Team invitations</h2>
+
+      <p>
+        Invite people by email. Invitations expire after seven days.
+        Recipients must sign in with the invited email address.
+      </p>
+
+      {notice && <p role="status">{notice}</p>}
+
+      {actionError && (
+        <p className={styles.error} role="alert">
+          {actionError}
+        </p>
+      )}
+
+      <form onSubmit={sendInvitation} aria-busy={sending}>
+        <fieldset disabled={formDisabled}>
+          <legend>Send an invitation</legend>
+
+          <p>
+            <label htmlFor="team-invite-email">
+              Email address
+            </label>
+            <br />
+
+            <input
+              id="team-invite-email"
+              name="email"
+              type="email"
+              autoComplete="email"
+              value={email}
+              required
+              maxLength={254}
+              aria-invalid={Boolean(fieldErrors.email)}
+              aria-describedby={
+                fieldErrors.email
+                  ? 'team-invite-email-error'
+                  : undefined
+              }
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </p>
+
+          {fieldErrors.email && (
+            <p
+              id="team-invite-email-error"
+              className={styles.error}
+            >
+              {fieldErrors.email}
+            </p>
+          )}
+
+          <p>
+            <label htmlFor="team-invite-role">
+              Invited role
+            </label>
+            <br />
+
+            <select
+              id="team-invite-role"
+              name="role"
+              value={role}
+              aria-invalid={Boolean(fieldErrors.role)}
+              aria-describedby={
+                fieldErrors.role
+                  ? 'team-invite-role-error'
+                  : undefined
+              }
+              onChange={(event) => selectRole(event.target.value)}
+            >
+              <option value="MEMBER">Member</option>
+              <option value="LEAD">Team lead</option>
+            </select>
+          </p>
+
+          {fieldErrors.role && (
+            <p
+              id="team-invite-role-error"
+              className={styles.error}
+            >
+              {fieldErrors.role}
+            </p>
+          )}
+
+          <p>
+            Team leads can manage memberships and other team resources.
+            Choose this role only when that access is intended.
+          </p>
+
+          <button
+            type="submit"
+            className={styles.submitButton}
+            disabled={formDisabled || !email.trim()}
+          >
+            {sending ? 'Creating invitation...' : 'Invite'}
+          </button>
+        </fieldset>
+      </form>
+
+      <h3>Invitation history</h3>
+
+      <button
+        type="button"
+        className={styles.cancelButton}
+        disabled={loading || busy}
+        onClick={refreshInvitations}
+      >
+        {loading ? 'Loading...' : 'Refresh invitations'}
+      </button>
+
+      {invitationToRevoke && !loading && !loadError && (
+        <section
+          aria-labelledby="revoke-invitation-title"
+          aria-describedby="revoke-invitation-description"
+          aria-busy={revoking}
+        >
+          <h4 id="revoke-invitation-title">
+            Revoke invitation for {invitationToRevoke.inviteeEmail}?
+          </h4>
+
+          <p id="revoke-invitation-description">
+            The recipient will no longer be able to accept this
+            invitation. This does not remove any existing membership.
+          </p>
+
+          <div className={styles.modalActions}>
+            <button
+              type="button"
+              className={styles.cancelButton}
+              disabled={busy}
+              onClick={() => setInvitationToRevoke(null)}
+            >
+              Cancel
+            </button>
+
+            <button
+              type="button"
+              className={styles.dangerButton}
+              disabled={actionsDisabled}
+              onClick={() => void revokeInvitation()}
+            >
+              {revoking ? 'Revoking...' : 'Confirm revocation'}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {loading ? (
+        <p role="status">Loading invitation history...</p>
+      ) : loadError ? (
+        <p className={styles.error} role="alert">
+          {loadError}
+        </p>
+      ) : invitations.length === 0 ? (
+        <p>No invitations have been sent for this team.</p>
+      ) : (
+        <ul aria-label="Team invitation history">
+          {invitations.map((invitation) => (
+            <li key={invitation.invitationId}>
+              <article
+                aria-labelledby={`team-invitation-${invitation.invitationId}`}
+                aria-busy={
+                  pendingOperation?.type === 'revoke' &&
+                  pendingOperation.invitationId ===
+                    invitation.invitationId
+                }
+              >
+                <h4
+                  id={`team-invitation-${invitation.invitationId}`}
+                >
+                  {invitation.inviteeEmail}
+                </h4>
+
+                <p>
+                  Invited role:{' '}
+                  {invitation.role === 'LEAD'
+                    ? 'Team lead'
+                    : 'Member'}
+                </p>
+
+                <p>Status: {invitation.status}</p>
+
+                <p>
+                  Sent:{' '}
+                  <time dateTime={invitation.createdAt}>
+                    {formatTimestamp(invitation.createdAt)}
+                  </time>
+                </p>
+
+                <p>
+                  Expires:{' '}
+                  <time dateTime={invitation.expiresAt}>
+                    {formatTimestamp(invitation.expiresAt)}
+                  </time>
+                </p>
+
+                {invitation.respondedAt && (
+                  <p>
+                    Resolved:{' '}
+                    <time dateTime={invitation.respondedAt}>
+                      {formatTimestamp(invitation.respondedAt)}
+                    </time>
+                  </p>
+                )}
+
+                {invitation.status === 'PENDING' && (
+                  <button
+                    type="button"
+                    className={styles.dangerButton}
+                    disabled={
+                      actionsDisabled ||
+                      invitationToRevoke !== null
+                    }
+                    aria-label={`Revoke invitation for ${invitation.inviteeEmail}`}
+                    onClick={() => {
+                      setActionError('');
+                      setNotice('');
+                      setFieldErrors({});
+                      setInvitationToRevoke(invitation);
+                    }}
+                  >
+                    Revoke invitation
+                  </button>
+                )}
+              </article>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function TeamAuditLogSection({ teamId }: { teamId: number }) {
+  const [requestedPage, setRequestedPage] = useState(1);
+  const [result, setResult] = useState<Page<AuditEvent> | null>(
+    null,
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+
+    setLoading(true);
+    setError('');
+    setResult(null);
+
+    teamsApi
+      .auditLog(teamId, requestedPage)
+      .then((data) => {
+        if (!active) return;
+
+        const lastPage = Math.max(
+          1,
+          Math.ceil(data.total / data.pageSize),
+        );
+
+        // If records disappeared while browsing, return to an
+        // available page rather than displaying an invalid page number.
+        if (requestedPage > lastPage) {
+          setRequestedPage(lastPage);
+          return;
+        }
+
+        setResult(data);
+      })
+      .catch((err: unknown) => {
+        if (!active) return;
+
+        if (err instanceof ApiError && err.code === 'FORBIDDEN') {
+          setError(
+            'You do not have permission to view the audit history. ' +
+              'Reload members and permissions to refresh your access.',
+          );
+        } else {
+          setError(
+            err instanceof Error
+              ? `Could not load audit history: ${err.message}`
+              : 'Could not load audit history.',
+          );
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [teamId, requestedPage, reloadKey]);
+
+  const eventLabels: Record<AuditEvent['eventType'], string> = {
+    ROLE_CHANGED: 'Role changed',
+    MEMBER_REMOVED: 'Member removed',
+    MEMBER_LEFT: 'Member left',
+    GUEST_LINK_CREATED: 'Guest link created',
+    GUEST_LINK_REVOKED: 'Guest link revoked',
+  };
+
+  const totalPages = result
+    ? Math.max(1, Math.ceil(result.total / result.pageSize))
+    : 1;
+
+  function formatTimestamp(value: string) {
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+      ? 'Unavailable'
+      : date.toLocaleString();
+  }
+
+  function describeUser(userId: number | null) {
+    return userId === null
+      ? 'Not recorded or no longer available'
+      : `User #${userId}`;
+  }
+
+  return (
+    <section aria-labelledby="team-audit-title">
+      <h2 id="team-audit-title">Audit history</h2>
+
+      <p>
+        Sensitive team actions, newest first. User IDs are displayed
+        because audit records do not include display names.
+      </p>
+
+      <div className={styles.modalActions}>
+        <button
+          type="button"
+          className={styles.cancelButton}
+          disabled={loading}
+          onClick={() => setReloadKey((current) => current + 1)}
+        >
+          {loading ? 'Loading...' : 'Refresh audit history'}
+        </button>
+
+        <button
+          type="button"
+          className={styles.cancelButton}
+          disabled={loading || requestedPage === 1}
+          onClick={() => setRequestedPage(1)}
+        >
+          Newest events
+        </button>
+      </div>
+
+      {loading ? (
+        <p role="status">Loading audit history...</p>
+      ) : error ? (
+        <p className={styles.error} role="alert">
+          {error}
+        </p>
+      ) : result ? (
+        <>
+          <p role="status">
+            Page {result.page} of {totalPages}
+            {' · '}
+            {result.total} recorded{' '}
+            {result.total === 1 ? 'event' : 'events'}
+          </p>
+
+          {result.items.length === 0 ? (
+            <p>No audit events were returned for this page.</p>
+          ) : (
+            <ol aria-label="Team audit events">
+              {result.items.map((event) => (
+                <li key={event.auditId}>
+                  <article
+                    aria-labelledby={`audit-event-${event.auditId}`}
+                  >
+                    <h3 id={`audit-event-${event.auditId}`}>
+                      {eventLabels[event.eventType]}
+                    </h3>
+
+                    <p>
+                      When:{' '}
+                      <time dateTime={event.createdAt}>
+                        {formatTimestamp(event.createdAt)}
+                      </time>
+                    </p>
+
+                    <p>
+                      Performed by:{' '}
+                      {describeUser(event.actorUserId)}
+                    </p>
+
+                    <p>
+                      Affected user:{' '}
+                      {describeUser(event.targetUserId)}
+                    </p>
+
+                    {event.details && <p>{event.details}</p>}
+                  </article>
+                </li>
+              ))}
+            </ol>
+          )}
+
+          <nav
+            aria-label="Audit history pagination"
+            className={styles.modalActions}
+          >
+            <button
+              type="button"
+              className={styles.cancelButton}
+              disabled={loading || result.page <= 1}
+              onClick={() =>
+                setRequestedPage(result.page - 1)
+              }
+            >
+              Previous
+            </button>
+
+            <span>
+              Page {result.page} of {totalPages}
+            </span>
+
+            <button
+              type="button"
+              className={styles.cancelButton}
+              disabled={loading || result.page >= totalPages}
+              onClick={() =>
+                setRequestedPage(result.page + 1)
+              }
+            >
+              Next
+            </button>
+          </nav>
+        </>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * ApiError.current is unknown, so validate the fields before displaying
+ * a conflict summary. Do not trust or automatically resubmit this object.
+ */
+function describeMembershipConflict(
+  value: unknown,
+  teamId: number,
+  userId: number,
+): string | null {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('teamId' in value) ||
+    !('userId' in value) ||
+    !('role' in value) ||
+    !('version' in value)
+  ) {
+    return null;
+  }
+
+  if (
+    value.teamId !== teamId ||
+    value.userId !== userId ||
+    (value.role !== 'MEMBER' && value.role !== 'LEAD') ||
+    typeof value.version !== 'number' ||
+    !Number.isSafeInteger(value.version) ||
+    value.version < 1
+  ) {
+    return null;
+  }
+
+  const role = value.role === 'LEAD' ? 'Team lead' : 'Member';
+
+  return `Latest saved role: ${role}. Version: ${value.version}.`;
+}
+
+export function MyInvitationsPage() {
+  const { me, setMe } = useAuth();
+
+  const [invitations, setInvitations] = useState<Invitation[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [actionError, setActionError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [authWarning, setAuthWarning] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  const [pendingAction, setPendingAction] = useState<{
+    invitationId: number;
+    action: 'accept' | 'decline';
+  } | null>(null);
+
+  const [joinedTeam, setJoinedTeam] = useState<{
+    teamId: number;
+    name: string;
+  } | null>(null);
+
+  // The ref blocks duplicate submissions immediately, before React rerenders.
+  const submittingRef = useRef(false);
+  const mountedRef = useRef(false);
+  const currentUserIdRef = useRef(me?.user.userId);
+
+  const userId = me?.user.userId;
+
+  useEffect(() => {
+    currentUserIdRef.current = userId;
+  }, [userId]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    setLoading(true);
+    setLoadError('');
+    setInvitations([]);
+
+    teamsApi
+      .myInvitations()
+      .then((items) => {
+        if (active) {
+          setInvitations(items);
+        }
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+
+        setLoadError(
+          error instanceof Error
+            ? `Could not load invitations: ${error.message}`
+            : 'Could not load invitations.',
+        );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [reloadKey, userId]);
+
+  async function respond(
+    invitation: Invitation,
+    action: 'accept' | 'decline',
+  ) {
+    if (submittingRef.current || userId === undefined) return;
+
+    const actingUserId = userId;
+
+    const canUpdatePage = () =>
+      mountedRef.current &&
+      currentUserIdRef.current === actingUserId;
+
+    submittingRef.current = true;
+
+    setPendingAction({
+      invitationId: invitation.invitationId,
+      action,
+    });
+    setActionError('');
+    setNotice('');
+    setAuthWarning('');
+    setJoinedTeam(null);
+
+    try {
+      if (action === 'accept') {
+        await teamsApi.acceptInvitation(
+          invitation.teamId,
+          invitation.invitationId,
+        );
+      } else {
+        await teamsApi.declineInvitation(
+          invitation.teamId,
+          invitation.invitationId,
+        );
+      }
+
+      if (!canUpdatePage()) return;
+
+      // Only remove the invitation after the backend confirms success.
+      setInvitations((current) =>
+        current.filter(
+          (item) => item.invitationId !== invitation.invitationId,
+        ),
+      );
+
+      if (action === 'accept') {
+        setNotice(`You joined ${invitation.teamName}.`);
+        setJoinedTeam({
+          teamId: invitation.teamId,
+          name: invitation.teamName,
+        });
+
+        // Membership changed, so refresh the cached team roles.
+        // A refresh failure must not be reported as an acceptance failure.
+        try {
+          const updatedMe = await authApi.me();
+
+          if (canUpdatePage()) {
+            setMe(updatedMe);
+          }
+        } catch {
+          if (canUpdatePage()) {
+            setAuthWarning(
+              'The invitation was accepted, but your team permissions ' +
+                'could not be refreshed. Reload the page before opening the team.',
+            );
+          }
+        }
+      } else {
+        setNotice(
+          `You declined the invitation to ${invitation.teamName}.`,
+        );
+      }
+    } catch (error: unknown) {
+      if (!canUpdatePage()) return;
+
+      if (
+        error instanceof ApiError &&
+        (error.code === 'INVALID_STATE' || error.code === 'NOT_FOUND')
+      ) {
+        setActionError(
+          'This invitation is no longer available. It may have expired ' +
+            'or already been resolved. The list has been refreshed.',
+        );
+
+        setReloadKey((current) => current + 1);
+      } else {
+        const verb = action === 'accept' ? 'accept' : 'decline';
+
+        setActionError(
+          error instanceof Error
+            ? `Could not ${verb} the invitation: ${error.message}`
+            : `Could not ${verb} the invitation.`,
+        );
+      }
+    } finally {
+      submittingRef.current = false;
+
+      if (mountedRef.current) {
+        setPendingAction(null);
+      }
+    }
+  }
+
+  const busy = pendingAction !== null;
+
+  return (
+    <section className={styles.page}>
+      <h1 className={styles.title}>My invitations</h1>
+
+      <p>
+        Invitations sent to your account appear here. Accepting an
+        invitation adds you to that team with the role shown below.
+      </p>
+
+      <div className={styles.modalActions}>
+        <Link to="/teams">Back to teams</Link>
+
+        <button
+          type="button"
+          className={styles.cancelButton}
+          disabled={loading || busy}
+          onClick={() => setReloadKey((current) => current + 1)}
+        >
+          Refresh invitations
+        </button>
+      </div>
+
+      {notice && <p role="status">{notice}</p>}
+
+      {authWarning && (
+        <p className={styles.error} role="alert">
+          {authWarning}
+        </p>
+      )}
+
+      {joinedTeam && !authWarning && (
+        <p>
+          <Link to={`/teams/${joinedTeam.teamId}`}>
+            Open {joinedTeam.name}
+          </Link>
+        </p>
+      )}
+
+      {actionError && (
+        <p className={styles.error} role="alert">
+          {actionError}
+        </p>
+      )}
+
+      {loading ? (
+        <p role="status">Loading invitations...</p>
+      ) : loadError ? (
+        <div>
+          <p className={styles.error} role="alert">
+            {loadError}
+          </p>
+
+          <button
+            type="button"
+            className={styles.cancelButton}
+            disabled={busy}
+            onClick={() => setReloadKey((current) => current + 1)}
+          >
+            Retry
+          </button>
+        </div>
+      ) : invitations.length === 0 ? (
+        <p>You have no pending invitations.</p>
+      ) : (
+        <ul aria-label="Pending team invitations">
+          {invitations.map((invitation) => {
+            const processingThisInvitation =
+              pendingAction?.invitationId === invitation.invitationId;
+
+            const accepting =
+              processingThisInvitation &&
+              pendingAction?.action === 'accept';
+
+            const declining =
+              processingThisInvitation &&
+              pendingAction?.action === 'decline';
+
+            const expiresAt = new Date(invitation.expiresAt);
+
+            const expirationLabel = Number.isNaN(expiresAt.getTime())
+              ? 'Unavailable'
+              : expiresAt.toLocaleString();
+
+            return (
+              <li key={invitation.invitationId}>
+                <article
+                  aria-labelledby={`invitation-${invitation.invitationId}`}
+                  aria-busy={processingThisInvitation}
+                >
+                  <h2 id={`invitation-${invitation.invitationId}`}>
+                    {invitation.teamName}
+                  </h2>
+
+                  <p>
+                    Invited role:{' '}
+                    <strong>
+                      {invitation.role === 'LEAD'
+                        ? 'Team lead'
+                        : 'Member'}
+                    </strong>
+                  </p>
+
+                  <p>
+                    Expires:{' '}
+                    <time dateTime={invitation.expiresAt}>
+                      {expirationLabel}
+                    </time>
+                  </p>
+
+                  <div className={styles.modalActions}>
+                    <button
+                      type="button"
+                      className={styles.submitButton}
+                      disabled={busy}
+                      aria-label={`Accept invitation to ${invitation.teamName}`}
+                      onClick={() => void respond(invitation, 'accept')}
+                    >
+                      {accepting ? 'Accepting...' : 'Accept'}
+                    </button>
+
+                    <button
+                      type="button"
+                      className={styles.cancelButton}
+                      disabled={busy}
+                      aria-label={`Decline invitation to ${invitation.teamName}`}
+                      onClick={() => void respond(invitation, 'decline')}
+                    >
+                      {declining ? 'Declining...' : 'Decline'}
+                    </button>
+                  </div>
+                </article>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+export function DashboardPage() {
+  const { projectId: rawProjectId } = useParams();
+  const { me } = useAuth();
+
+  const projectId = Number(rawProjectId);
+
+  const validProjectId =
+    rawProjectId !== undefined &&
+    /^[1-9]\d*$/.test(rawProjectId) &&
+    Number.isSafeInteger(projectId);
+
+  if (!validProjectId) {
+    return (
+      <section className={styles.page}>
+        <h1>Project dashboard</h1>
+        <p role="alert">Invalid project ID.</p>
+        <Link to="/teams">Back to my channels</Link>
+      </section>
+    );
+  }
+
+  return (
+    <DashboardContent
+      key={`${projectId}:${me?.user.userId ?? 'signed-out'}`}
+      projectId={projectId}
+    />
+  );
+}
+
+function DashboardContent({ projectId }: { projectId: number }) {
+  const [dashboard, setDashboard] =
+    useState<DashboardView | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [reloadKey, setReloadKey] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+
+    setLoading(true);
+    setError('');
+    setDashboard(null);
+
+    projectsApi
+      .dashboard(projectId)
+      .then((result) => {
+        if (!active) return;
+
+        if (result.project.projectId !== projectId) {
+          throw new Error(
+            'The server returned a different project. Please try again.',
+          );
+        }
+
+        setDashboard(result);
+      })
+      .catch((requestError: unknown) => {
+        if (!active) return;
+
+        if (requestError instanceof ApiError) {
+          switch (requestError.code) {
+            case 'UNAUTHENTICATED':
+              setError('Please sign in to view this dashboard.');
+              break;
+
+            case 'FORBIDDEN':
+              setError(
+                'You do not have permission to view this project.',
+              );
+              break;
+
+            case 'NOT_FOUND':
+              setError('This project could not be found.');
+              break;
+
+            case 'NOT_IMPLEMENTED':
+              setError(
+                'The dashboard is not available on this server yet.',
+              );
+              break;
+
+            case 'TIMEOUT':
+            case 'NETWORK':
+              setError(
+                'Could not connect to the server. Please try again.',
+              );
+              break;
+
+            default:
+              setError(requestError.message);
+          }
+        } else {
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : 'Could not load the dashboard.',
+          );
         }
       })
       .finally(() => {
@@ -452,157 +3365,332 @@ export function TeamMembersPage() {
     return () => {
       active = false;
     };
-  }, [validTeamId]);
+  }, [projectId, reloadKey]);
 
-  async function refreshInvitations() {
-    if (validTeamId === null) return;
-    setRefreshing(true);
-    try {
-      setInvitations(await teamsApi.listInvitations(validTeamId));
-    } catch (error) {
-      setPageError(error instanceof Error ? error.message : 'Could not refresh invitations.');
-    } finally {
-      setRefreshing(false);
-    }
+  if (loading) {
+    return (
+      <section className={styles.page} aria-busy="true">
+        <h1>Project dashboard</h1>
+        <p role="status">Loading dashboard...</p>
+      </section>
+    );
   }
 
-  async function inviteMember(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (validTeamId === null || saving) return;
+  if (error || !dashboard) {
+    return (
+      <section className={styles.page}>
+        <h1>Project dashboard</h1>
 
-    const inviteeEmail = email.trim();
-    setSaving(true);
-    setEmailError('');
-    setPageError('');
-    setSuccess('');
-    try {
-      await teamsApi.invite(validTeamId, inviteeEmail, role);
-      setEmail('');
-      setRole('MEMBER');
-      setSuccess(`Created an invitation for ${inviteeEmail}.`);
-      await refreshInvitations();
-    } catch (error) {
-      if (error instanceof ApiError) {
-        setPageError(error.message);
-        setEmailError(error.fields.email ?? '');
-      } else {
-        setPageError(error instanceof Error ? error.message : 'Could not create the invitation.');
-      }
-    } finally {
-      setSaving(false);
-    }
+        <p className={styles.error} role="alert">
+          {error || 'No dashboard response was received.'}
+        </p>
+
+        <button
+          type="button"
+          onClick={() => setReloadKey((current) => current + 1)}
+        >
+          Retry
+        </button>
+
+        <p>
+          <Link to="/teams">Back to my channels</Link>
+        </p>
+      </section>
+    );
+  }
+
+  const project = dashboard.project;
+
+  const statusLabels: Record<ProjectStatus, string> = {
+    PLANNING: 'Planning',
+    ACTIVE: 'Active',
+    ON_HOLD: 'On hold',
+    COMPLETED: 'Completed',
+  };
+
+  const taskStatusLabels = {
+    NOT_STARTED: 'Not started',
+    IN_PROGRESS: 'In progress',
+    BLOCKED: 'Blocked',
+    DONE: 'Done',
+  };
+
+  const deadlineStatusLabels = {
+    COMPLETE: 'Complete',
+    OVERDUE: 'Overdue',
+    APPROACHING: 'Approaching',
+    ON_SCHEDULE: 'On schedule',
+  };
+
+  function formatPercent(value: number): string {
+    return `${value.toFixed(1).replace(/\.0$/, '')}%`;
   }
 
   return (
     <section className={styles.page}>
-      <h1 className={styles.title}>Team members</h1>
-      {pageError && <p className={styles.error} role="alert">{pageError}</p>}
-      {loading && <p>Loading team members...</p>}
+      <header>
+        <p>
+          <Link to={`/teams/${project.teamId}`}>
+            Back to team
+          </Link>
+        </p>
 
-      <section className={styles.membersSection} aria-labelledby="team-members-heading">
-        <h2 id="team-members-heading">Members</h2>
-        {members.length === 0 && !loading ? (
-          <p>No team members found.</p>
+        <h1>{project.name}</h1>
+
+        <p>{project.description || 'No project description.'}</p>
+
+        <dl>
+          <dt>Status</dt>
+          <dd>{statusLabels[project.status]}</dd>
+
+          <dt>Target date</dt>
+          <dd>
+            {project.targetDate ? (
+              <time dateTime={project.targetDate}>
+                {project.targetDate}
+              </time>
+            ) : (
+              'No target date'
+            )}
+          </dd>
+
+          <dt>Project availability</dt>
+          <dd>
+            {project.archivedAt === null
+              ? 'Not archived'
+              : 'Archived'}
+          </dd>
+        </dl>
+
+        {project.archivedAt !== null && (
+          <p role="note">
+            This project is archived. Its information remains
+            available for viewing, but project editing is disabled.
+          </p>
+        )}
+      </header>
+
+      <nav aria-label="Project navigation">
+        <ul>
+          <li>
+            <Link to={`/projects/${projectId}/tasks`}>
+              Tasks
+            </Link>
+          </li>
+          <li>
+            <Link to={`/projects/${projectId}/sprints`}>
+              Sprints
+            </Link>
+          </li>
+          <li>
+            <Link to={`/projects/${projectId}/milestones`}>
+              Milestones
+            </Link>
+          </li>
+        </ul>
+      </nav>
+
+      <section aria-labelledby="dashboard-progress-title">
+        <h2 id="dashboard-progress-title">Project progress</h2>
+
+        {dashboard.progressPercent === null ? (
+          <p>No tasks yet.</p>
         ) : (
-          <ul className={styles.membersList}>
-            {members.map((member) => (
-              <li key={member.membershipId}>
-                <strong>{member.displayName}</strong> — {member.role}
+          <>
+            <p>{formatPercent(dashboard.progressPercent)} complete</p>
+
+            <progress
+              aria-label="Project completion"
+              max={100}
+              value={dashboard.progressPercent}
+            >
+              {formatPercent(dashboard.progressPercent)}
+            </progress>
+
+            <p>
+              Progress is based on completed effort points,
+              not the number of completed tasks.
+            </p>
+          </>
+        )}
+      </section>
+
+      <section aria-labelledby="dashboard-assignments-title">
+        <h2 id="dashboard-assignments-title">Team assignments</h2>
+
+        <p id="dashboard-assignment-explanation">
+          Active tasks exclude completed tasks. Each assignee is
+          credited with the task&apos;s full points; these are not
+          allocation-weighted workload totals.
+        </p>
+
+        {dashboard.teamAssignments.length === 0 ? (
+          <p>No team members to display.</p>
+        ) : (
+          <table aria-describedby="dashboard-assignment-explanation">
+            <caption>Active assignments by team member</caption>
+
+            <thead>
+              <tr>
+                <th scope="col">Member</th>
+                <th scope="col">Active tasks</th>
+                <th scope="col">Active points</th>
+              </tr>
+            </thead>
+
+            <tbody>
+              {dashboard.teamAssignments.map((member) => (
+                <tr key={member.userId}>
+                  <th scope="row">{member.displayName}</th>
+                  <td>{member.activeTaskCount}</td>
+                  <td>{member.activePoints}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </section>
+
+      <section aria-labelledby="dashboard-deadlines-title">
+        <h2 id="dashboard-deadlines-title">Upcoming deadlines</h2>
+
+        <p>
+          Incomplete tasks due today through seven days from today.
+          Overdue tasks are not included in this list.
+        </p>
+
+        {dashboard.upcomingDeadlines.length === 0 ? (
+          <p>No upcoming deadlines in this period.</p>
+        ) : (
+          <ul>
+            {dashboard.upcomingDeadlines.map((task) => (
+              <li key={task.taskId}>
+                <Link to={`/tasks/${task.taskId}`}>
+                  {task.title}
+                </Link>
+
+                {' — '}
+                {taskStatusLabels[task.status]}
+                {' — Due: '}
+
+                {task.dueDate ? (
+                  <time dateTime={task.dueDate}>
+                    {task.dueDate}
+                  </time>
+                ) : (
+                  'No due date'
+                )}
               </li>
             ))}
           </ul>
         )}
       </section>
 
-      {canInvite && (
-        <section className={styles.membersSection} aria-labelledby="invite-member-heading">
-          <h2 id="invite-member-heading">Invite a member</h2>
-          {success && <p role="status">{success}</p>}
-          <form className={styles.inviteForm} onSubmit={inviteMember}>
-            <label htmlFor="invite-email">Email address</label>
-            <input
-              id="invite-email"
-              type="email"
-              value={email}
-              onChange={(event) => {
-                setEmail(event.target.value);
-                setEmailError('');
-              }}
-              aria-invalid={emailError ? true : undefined}
-              aria-describedby={emailError ? 'invite-email-error' : undefined}
-              disabled={saving}
-              required
-            />
-            {emailError && <p id="invite-email-error" className={styles.error}>{emailError}</p>}
+      <section aria-labelledby="dashboard-milestones-title">
+        <h2 id="dashboard-milestones-title">Milestones</h2>
 
-            <label htmlFor="invite-role">Invited role</label>
-            <select
-              id="invite-role"
-              value={role}
-              onChange={(event) => setRole(event.target.value as TeamRole)}
-              disabled={saving}
-            >
-              <option value="MEMBER">Member</option>
-              <option value="LEAD">Lead</option>
-            </select>
+        {dashboard.milestones.length === 0 ? (
+          <p>No milestones yet.</p>
+        ) : (
+          <ul>
+            {dashboard.milestones.map((view) => {
+              const milestone = view.milestone;
+              const progress = view.progress;
+              const needsAttention =
+                progress.deadlineStatus === 'OVERDUE' ||
+                progress.deadlineStatus === 'APPROACHING';
 
-            <div className={styles.membersActions}>
-              <button type="submit" disabled={saving || loading}>
-                {saving ? 'Creating invitation...' : 'Invite'}
-              </button>
-              <button
-                type="button"
-                aria-label="Refresh invitations"
-                disabled={saving || refreshing}
-                onClick={() => void refreshInvitations()}
-              >
-                Refresh invitations
-              </button>
-            </div>
-          </form>
+              return (
+                <li key={milestone.milestoneId}>
+                  <h3>{milestone.name}</h3>
 
-          <h3>Invitations</h3>
-          {invitations.length === 0 ? (
-            <p>No invitations found.</p>
-          ) : (
-            <ul className={styles.membersList}>
-              {invitations.map((invitation) => (
-                <li key={invitation.invitationId}>
-                  <h4>{invitation.inviteeEmail}</h4>
-                  <p>{invitation.role} · {invitation.status}</p>
+                  {milestone.description && (
+                    <p>{milestone.description}</p>
+                  )}
+
+                  <p>
+                    Target date:{' '}
+                    <time dateTime={milestone.targetDate}>
+                      {milestone.targetDate}
+                    </time>
+                  </p>
+
+                  <p>
+                    Deadline status:{' '}
+                    {needsAttention ? (
+                      <strong>
+                        {deadlineStatusLabels[progress.deadlineStatus]}
+                      </strong>
+                    ) : (
+                      deadlineStatusLabels[progress.deadlineStatus]
+                    )}
+                  </p>
+
+                  {progress.progressPercent === null ? (
+                    <p>No linked tasks.</p>
+                  ) : (
+                    <>
+                      <p>
+                        {formatPercent(progress.progressPercent)}
+                        {' complete'}
+                      </p>
+
+                      <progress
+                        aria-label={`${milestone.name} completion`}
+                        max={100}
+                        value={progress.progressPercent}
+                      >
+                        {formatPercent(progress.progressPercent)}
+                      </progress>
+                    </>
+                  )}
                 </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
+              );
+            })}
+          </ul>
+        )}
+
+        <Link to={`/projects/${projectId}/milestones`}>
+          View milestones
+        </Link>
+      </section>
+
+      <section aria-labelledby="dashboard-my-tasks-title">
+        <h2 id="dashboard-my-tasks-title">My tasks</h2>
+
+        <p>
+          Tasks assigned to you in this project, including completed
+          tasks.
+        </p>
+
+        {dashboard.myTasks.length === 0 ? (
+          <p>You have no assigned tasks in this project.</p>
+        ) : (
+          <ul>
+            {dashboard.myTasks.map((task) => (
+              <li key={task.taskId}>
+                <Link to={`/tasks/${task.taskId}`}>
+                  {task.title}
+                </Link>
+
+                {' — '}
+                {taskStatusLabels[task.status]}
+                {' — Due: '}
+
+                {task.dueDate ? (
+                  <time dateTime={task.dueDate}>
+                    {task.dueDate}
+                  </time>
+                ) : (
+                  'No due date'
+                )}
+
+                {task.overdue && <strong> — Overdue</strong>}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </section>
-  );
-}
-
-export function MyInvitationsPage() {
-  return (
-    <TodoPage
-      title="Invitations"
-      owner="Solomon"
-      api={['teamsApi.myInvitations', 'teamsApi.acceptInvitation', 'teamsApi.declineInvitation']}
-      todos={['Pending invitations sent to my email', 'Accept / decline']}
-    />
-  );
-}
-
-export function DashboardPage() {
-  return (
-    <TodoPage
-      title="Project dashboard"
-      owner="Solomon"
-      api={['projectsApi.dashboard', 'projectsApi.update', 'projectsApi.archive']}
-      todos={[
-        'Project progress, team assignments, upcoming deadlines, milestones with status, my tasks',
-        'Highlight approaching/overdue milestones',
-        'Slots for <WorkloadPanel> (Liv) and <GuestLinksPanel> (Ramanjot) for leads',
-        'Links to Tasks, Sprints, Milestones',
-      ]}
-    />
   );
 }
