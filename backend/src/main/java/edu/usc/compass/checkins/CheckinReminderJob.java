@@ -67,7 +67,7 @@ public class CheckinReminderJob implements Job {
         var recipients = checkinDao.claimDueReminders(c, checkin, now, Rules.DEFAULT_CHECKIN_REMINDER_LEAD, BATCH_SIZE);
         if (!recipients.isEmpty()) {
             notifications.notify(c, new NotificationRequest(recipients, CHECKIN_REMINDER, null, null,
-                    "Reminder: your check-in is scheduled for " + checkin.scheduledAt() + ".", true));
+                    "Reminder: your check-in is scheduled for " + CheckinTimes.format(checkin.scheduledAt()) + ".", true));
         }
         return recipients.size();
     }

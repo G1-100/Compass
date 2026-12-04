@@ -89,7 +89,7 @@ public class CheckinService {
                     .throwIfInvalid();
             Checkin created = checkinDao.insert(c, req.teamId(), scheduledAt, emptyToNull(req.description()),
                     emptyToNull(req.location()), ctx.userId()).orElseThrow(ApiException::notFound);
-            notifyTeam(c, created, CHECKIN_SCHEDULED, "Check-in scheduled for " + created.scheduledAt() + ".");
+            notifyTeam(c, created, CHECKIN_SCHEDULED, "Check-in scheduled for " + CheckinTimes.format(created.scheduledAt()) + ".");
             return created;
         });
     }
@@ -126,8 +126,8 @@ public class CheckinService {
             Checkin saved = checkinDao.update(c, checkinId, scheduledAt, description, location, req.version())
                     .orElseThrow(() -> ApiException.versionConflict(current));
             if (rescheduled) checkinDao.deleteReminders(c, checkinId);
-            String message = rescheduled ? "Check-in rescheduled to " + saved.scheduledAt() + "."
-                    : "Details changed for the check-in at " + saved.scheduledAt() + ".";
+            String message = rescheduled ? "Check-in rescheduled to " + CheckinTimes.format(saved.scheduledAt()) + "."
+                    : "Details changed for the check-in at " + CheckinTimes.format(saved.scheduledAt()) + ".";
             notifyTeam(c, saved, CHECKIN_UPDATED, message);
             return saved;
         });
