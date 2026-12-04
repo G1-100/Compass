@@ -137,8 +137,10 @@ async function waitForInvitationForm() {
   });
 
   await waitFor(() => {
-    expect(button).toBeEnabled();
+    expect(screen.getByLabelText('Email address')).toBeEnabled();
   });
+
+  expect(button).toBeDisabled();
 
   return button;
 }
@@ -281,7 +283,7 @@ describe('Team invitation form', () => {
         screen.getByRole('button', {
           name: 'Invite',
         }),
-      ).toBeEnabled();
+      ).toBeDisabled();
     });
 
     expect(teamsApi.invite).toHaveBeenCalledTimes(1);
