@@ -1,6 +1,6 @@
 // milestones page: progress, deadline highlighting and lead actions. owner: Siya.
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { ApiError } from '../../api/client';
 import { milestonesApi } from '../../api/sprints';
 import { tasksApi } from '../../api/tasks';
@@ -125,7 +125,13 @@ export function MilestonesPage() {
 
   return (
     <section className="milestones-page">
-      <h1>Milestones</h1>
+      <header className="plan-head">
+        <Link to={`/projects/${projectId}`} className="plan-back">
+          <span aria-hidden="true">← </span>Project overview
+        </Link>
+        <h1>Milestones</h1>
+        <p>The checkpoints this project is aiming for, with progress from the effort points of linked tasks.</p>
+      </header>
       <ErrorBanner error={loadError} onRetry={load} />
       <ErrorBanner error={actionError} />
       {tasksError !== null && (

@@ -38,8 +38,6 @@
   --body: Inter, system-ui, -apple-system, sans-serif;
   --focus: 0 0 0 2px var(--screen), 0 0 0 4px var(--forest);
 
-  min-height: calc(100vh - 64px);
-  padding: 36px 40px 64px;
   background: var(--screen);
   color: var(--ink);
   font-family: var(--body);

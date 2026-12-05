@@ -74,6 +74,41 @@ function KebabIcon() {
   );
 }
 
+const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = {
+  PLANNING: 'Planning',
+  ACTIVE: 'Active',
+  ON_HOLD: 'On hold',
+  COMPLETED: 'Completed',
+};
+
+const COVER_TONES = ['toneLime', 'toneBlue', 'toneOrange', 'tonePink', 'toneYellow', 'toneForest'] as const;
+
+/** A team's cover: a stable accent colour from its name, its initials, and two soft shapes. */
+function toneFor(name: string): (typeof COVER_TONES)[number] {
+  let hash = 0;
+  for (const ch of name) hash = (hash * 31 + ch.charCodeAt(0)) | 0;
+  return COVER_TONES[Math.abs(hash) % COVER_TONES.length];
+}
+
+function initialsFor(name: string): string {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return '?';
+  return (words.length > 1 ? words[0][0] + words[words.length - 1][0] : words[0].slice(0, 2)).toUpperCase();
+}
+
+function TeamCover({ name }: { name: string }) {
+  const tone = toneFor(name);
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  const initials = (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase();
+  return (
+    <div className={`${styles.channelPreview} ${styles[tone]}`} aria-hidden="true">
+      <span className={styles.coverShapeA} />
+      <span className={styles.coverShapeB} />
+      <span className={styles.coverInitials}>{initials}</span>
+    </div>
+  );
+}
+
 function ChannelCard({
   channel,
   onEdit,
@@ -153,13 +188,10 @@ function ChannelCard({
           className={styles.channelLink}
           aria-label={`Open ${channel.name}`}
         >
-          <div className={styles.channelPreview} />
+          <TeamCover name={channel.name} />
         </Link>
       ) : (
-        <div
-          className={styles.channelPreview}
-          aria-hidden="true"
-        />
+        <TeamCover name={channel.name} />
       )}
 
       <div className={styles.channelFooter}>
@@ -646,12 +678,18 @@ export function TeamsPage() {
   return (
     <section className={styles.page}>
       <div className={styles.headingRow}>
-        <div className={styles.heading}>
-          <h1 className={styles.title}>My Channels</h1>
+        <div>
+          <p className="eyebrow">Your workspace</p>
+          <div className={styles.heading}>
+            <h1 className={styles.title}>My Channels</h1>
 
-          <span className={styles.count}>
-            {loading ? '...' : loadError ? '—' : channels.length}
-          </span>
+            <span className={styles.count}>
+              {loading ? '...' : loadError ? '—' : channels.length}
+            </span>
+          </div>
+          <p className={styles.subtitle}>
+            Every team you belong to. Open one to see its projects, people and check-ins.
+          </p>
         </div>
 
         <div className={styles.quickActions}>
@@ -1190,17 +1228,43 @@ function TeamPageContent({ teamId }: { teamId: number }) {
         ? 'System administrator — not a team member'
         : 'No team membership';
 
+  const statusTone: Record<ProjectStatus, string> = {
+    PLANNING: 'pill pill-blue',
+    ACTIVE: 'pill pill-lime',
+    ON_HOLD: 'pill pill-warning',
+    COMPLETED: 'pill pill-positive',
+  };
+
   return (
     <section className={styles.page}>
-      <p>
-        <Link to="/teams">Back to teams</Link>
+      <p className={styles.backRow}>
+        <Link to="/teams" className={styles.backLink}>
+          <span aria-hidden="true">← </span>Back to teams
+        </Link>
       </p>
 
-      <h1 className={styles.title}>
-        {team?.team.name ?? 'Team'}
-      </h1>
+      <header className={`${styles.banner} ${styles[toneFor(team?.team.name ?? 'Team')]}`}>
+        <span className={styles.coverShapeA} aria-hidden="true" />
+        <div className={styles.bannerBody}>
+          <p className={styles.bannerEyebrow}>Team</p>
+          <h1 className={styles.bannerTitle}>
+            {team?.team.name ?? 'Team'}
+          </h1>
+          {team && <p className={styles.bannerRole}>Your role: {roleLabel}</p>}
+        </div>
+        {team && (
+          <nav aria-label="Team navigation" className={styles.bannerNav}>
+            <Link to={`/teams/${teamId}/members`} className="btn btn-dark">
+              Members
+            </Link>
+            <Link to={`/teams/${teamId}/checkins`} className="btn">
+              Check-ins
+            </Link>
+          </nav>
+        )}
+      </header>
 
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" className={styles.notice}>{notice}</p>}
 
       {createdProject && (
         <p>
@@ -1211,9 +1275,9 @@ function TeamPageContent({ teamId }: { teamId: number }) {
       )}
 
       {loading ? (
-        <p role="status">Loading team and projects...</p>
+        <p role="status" className="muted">Loading team and projects...</p>
       ) : loadError ? (
-        <div>
+        <div className={styles.errorCard}>
           <p className={styles.error} role="alert">
             {loadError}
           </p>
@@ -1228,62 +1292,70 @@ function TeamPageContent({ teamId }: { teamId: number }) {
         </div>
       ) : team ? (
         <>
-          <p>Your role: {roleLabel}</p>
+          <section aria-labelledby="team-projects-title" className={styles.section}>
+            <div className={styles.sectionHead}>
+              <div>
+                <h2 id="team-projects-title" className={styles.sectionTitle}>Projects</h2>
+                <p className={styles.sectionHint}>
+                  {projects.length === 1 ? '1 project' : `${projects.length} projects`}
+                  {includeArchived ? ', including archived' : ''}
+                </p>
+              </div>
 
-          <nav
-            aria-label="Team navigation"
-            className={styles.modalActions}
-          >
-            <Link to={`/teams/${teamId}/members`}>
-              Members
-            </Link>
-            <Link to={`/teams/${teamId}/checkins`}>
-              Check-ins
-            </Link>
-          </nav>
+              <div className={styles.sectionTools}>
+                <label className={styles.toggle}>
+                  <input
+                    type="checkbox"
+                    checked={includeArchived}
+                    disabled={saving}
+                    onChange={(event) =>
+                      setIncludeArchived(event.target.checked)
+                    }
+                  />
+                  {' '}Show archived projects
+                </label>
 
-          <section aria-labelledby="team-projects-title">
-            <h2 id="team-projects-title">Projects</h2>
-
-            <div className={styles.modalActions}>
-              <label>
-                <input
-                  type="checkbox"
-                  checked={includeArchived}
+                <button
+                  type="button"
+                  className={styles.cancelButton}
                   disabled={saving}
-                  onChange={(event) =>
-                    setIncludeArchived(event.target.checked)
+                  onClick={() =>
+                    setReloadKey((current) => current + 1)
                   }
-                />
-                {' '}Show archived projects
-              </label>
-
-              <button
-                type="button"
-                className={styles.cancelButton}
-                disabled={saving}
-                onClick={() =>
-                  setReloadKey((current) => current + 1)
-                }
-              >
-                Refresh projects
-              </button>
+                >
+                  Refresh projects
+                </button>
+              </div>
             </div>
 
             {projects.length === 0 ? (
-              <p>
-                {includeArchived
-                  ? 'This team has no projects.'
-                  : 'This team has no unarchived projects.'}
-              </p>
+              <div className={styles.emptyCard}>
+                <strong>No projects yet</strong>
+                <p>
+                  {includeArchived
+                    ? 'This team has no projects.'
+                    : 'This team has no unarchived projects.'}
+                </p>
+              </div>
             ) : (
-              <ul aria-label="Team projects">
+              <ul aria-label="Team projects" className={styles.projectGrid}>
                 {projects.map((project) => (
                   <li key={project.projectId}>
                     <article
                       aria-labelledby={`project-${project.projectId}`}
+                      className={styles.projectCard}
                     >
-                      <h3 id={`project-${project.projectId}`}>
+                      <div className={styles.projectTop}>
+                        <span className={statusTone[project.status]}>
+                          <span className={styles.srOnly}>Status: </span>
+                          {PROJECT_STATUS_LABEL[project.status]}
+                        </span>
+                        {project.archivedAt !== null && (
+                          <span className="pill">Archived</span>
+                        )}
+                      </div>
+
+                      <h3 id={`project-${project.projectId}`} className={styles.projectName}>
                         <Link
                           to={`/projects/${project.projectId}`}
                         >
@@ -1291,18 +1363,11 @@ function TeamPageContent({ teamId }: { teamId: number }) {
                         </Link>
                       </h3>
 
-                      <p>
-                        Status:{' '}
-                        {project.status.replace(/_/g, ' ')}
-                        {project.archivedAt !== null &&
-                          ' · Archived'}
+                      <p className={styles.projectDescription}>
+                        {project.description || 'No description yet.'}
                       </p>
 
-                      {project.description && (
-                        <p>{project.description}</p>
-                      )}
-
-                      <p>
+                      <p className={styles.projectFoot}>
                         Target date:{' '}
                         {project.targetDate ? (
                           <time dateTime={project.targetDate}>
@@ -1311,6 +1376,7 @@ function TeamPageContent({ teamId }: { teamId: number }) {
                         ) : (
                           'Not set'
                         )}
+                        <span aria-hidden="true" className={styles.projectArrow}>→</span>
                       </p>
                     </article>
                   </li>
@@ -1320,10 +1386,11 @@ function TeamPageContent({ teamId }: { teamId: number }) {
           </section>
 
           {canManage && (
-            <section aria-labelledby="create-project-title">
-              <h2 id="create-project-title">
+            <section aria-labelledby="create-project-title" className={styles.formCard}>
+              <h2 id="create-project-title" className={styles.sectionTitle}>
                 Create a project
               </h2>
+              <p className={styles.sectionHint}>Projects hold the team's tasks, sprints and milestones.</p>
 
               {formError && (
                 <p className={styles.error} role="alert">
@@ -1332,14 +1399,13 @@ function TeamPageContent({ teamId }: { teamId: number }) {
               )}
 
               <form onSubmit={createProject} aria-busy={saving}>
-                <fieldset disabled={saving}>
-                  <legend>Project details</legend>
+                <fieldset disabled={saving} className={styles.formGrid}>
+                  <legend className={styles.srOnly}>Project details</legend>
 
-                  <p>
+                  <p className={styles.fieldWide}>
                     <label htmlFor="project-name">
                       Name — required, up to 100 characters
                     </label>
-                    <br />
                     <input
                       id="project-name"
                       name="name"
@@ -1347,15 +1413,15 @@ function TeamPageContent({ teamId }: { teamId: number }) {
                       onChange={(event) =>
                         setName(event.target.value)
                       }
+                      placeholder="e.g. Spring launch"
                       required
                     />
                   </p>
 
-                  <p>
+                  <p className={styles.fieldWide}>
                     <label htmlFor="project-description">
                       Description — up to 2,000 characters
                     </label>
-                    <br />
                     <textarea
                       id="project-description"
                       name="description"
@@ -1363,15 +1429,15 @@ function TeamPageContent({ teamId }: { teamId: number }) {
                       onChange={(event) =>
                         setDescription(event.target.value)
                       }
-                      rows={4}
+                      rows={3}
+                      placeholder="What is this project for?"
                     />
                   </p>
 
-                  <p>
+                  <p className={styles.field}>
                     <label htmlFor="project-target-date">
                       Target date — optional
                     </label>
-                    <br />
                     <input
                       id="project-target-date"
                       name="targetDate"
@@ -1383,11 +1449,10 @@ function TeamPageContent({ teamId }: { teamId: number }) {
                     />
                   </p>
 
-                  <p>
+                  <p className={styles.field}>
                     <label htmlFor="project-status">
                       Initial status
                     </label>
-                    <br />
                     <select
                       id="project-status"
                       name="status"
@@ -1403,13 +1468,15 @@ function TeamPageContent({ teamId }: { teamId: number }) {
                     </select>
                   </p>
 
-                  <button
-                    type="submit"
-                    className={styles.submitButton}
-                    disabled={saving || !name.trim()}
-                  >
-                    {saving ? 'Creating...' : 'Create project'}
-                  </button>
+                  <div className={styles.formActions}>
+                    <button
+                      type="submit"
+                      className={styles.submitButton}
+                      disabled={saving || !name.trim()}
+                    >
+                      {saving ? 'Creating...' : 'Create project'}
+                    </button>
+                  </div>
                 </fieldset>
               </form>
             </section>
@@ -1863,17 +1930,30 @@ function TeamMembersContent({ teamId }: { teamId: number }) {
 
   return (
     <section className={styles.page}>
-      <p>
-        <Link to="/teams">My Channels</Link>
-        {' · '}
-        <Link to={`/teams/${teamId}`}>Back to team</Link>
+      <p className={styles.backRow}>
+        <Link to="/teams" className={styles.backLink}>My Channels</Link>
+        {' '}
+        <Link to={`/teams/${teamId}`} className={styles.backLink}><span aria-hidden="true">← </span>Back to team</Link>
       </p>
 
-      <h1 className={styles.title}>
-        {team ? `${team.team.name}: members` : 'Team members'}
-      </h1>
+      <div className={styles.pageHead}>
+        <div>
+          <p className="eyebrow">People</p>
+          <h1 className={styles.pageHeading}>
+            {team ? `${team.team.name}: members` : 'Team members'}
+          </h1>
+        </div>
+        <button
+          type="button"
+          className={styles.cancelButton}
+          disabled={loading || busy}
+          onClick={reloadMembers}
+        >
+          {loading ? 'Loading...' : 'Reload members and permissions'}
+        </button>
+      </div>
 
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" className={styles.notice}>{notice}</p>}
 
       {actionError && (
         <p className={styles.error} role="alert">
@@ -1885,6 +1965,7 @@ function TeamMembersContent({ teamId }: { teamId: number }) {
         <section
           aria-labelledby="membership-conflict-title"
           role="alert"
+          className={styles.confirmCard}
         >
           <h2 id="membership-conflict-title">
             Membership changed
@@ -1904,20 +1985,12 @@ function TeamMembersContent({ teamId }: { teamId: number }) {
         </section>
       )}
 
-      <button
-        type="button"
-        className={styles.cancelButton}
-        disabled={loading || busy}
-        onClick={reloadMembers}
-      >
-        {loading ? 'Loading...' : 'Reload members and permissions'}
-      </button>
-
       {memberToRemove && !loading && !loadError && (
         <section
           aria-labelledby="remove-member-title"
           aria-describedby="remove-member-description"
           aria-busy={pendingOperation?.type === 'remove'}
+          className={styles.confirmCard}
         >
           <h2 id="remove-member-title">
             Remove {memberToRemove.displayName}?
@@ -1961,22 +2034,22 @@ function TeamMembersContent({ teamId }: { teamId: number }) {
       )}
 
       {loading ? (
-        <p role="status">Loading team members...</p>
+        <p role="status" className="muted">Loading team members...</p>
       ) : loadError ? (
         <p className={styles.error} role="alert">
           {loadError}
         </p>
       ) : (
         <>
-          <p>
+          <p className={styles.sectionHint}>
             {canManage
               ? 'You can manage member roles and remove members. The team must retain at least one lead.'
               : 'You can view members. Only team leads and administrators can manage memberships.'}
           </p>
 
           {myMembership && (
-            <section aria-labelledby="leave-team-heading">
-              <h2 id="leave-team-heading">Your membership</h2>
+            <section aria-labelledby="leave-team-heading" className={styles.membershipCard}>
+              <h2 id="leave-team-heading" className={styles.cardTitle}>Your membership</h2>
 
               {!leaveConfirmOpen ? (
                 <button
@@ -1995,6 +2068,7 @@ function TeamMembersContent({ teamId }: { teamId: number }) {
                 <section
                   aria-labelledby="confirm-leave-heading"
                   aria-busy={pendingOperation?.type === 'leave'}
+                  className={styles.confirmInline}
                 >
                   <h3 id="confirm-leave-heading">
                     Leave {team?.team.name ?? 'this team'}?
@@ -2048,9 +2122,9 @@ function TeamMembersContent({ teamId }: { teamId: number }) {
           )}
 
           {members.length === 0 ? (
-            <p>No members were returned for this team.</p>
+            <div className={styles.emptyCard}><p>No members were returned for this team.</p></div>
           ) : (
-            <ul aria-label="Team members">
+            <ul aria-label="Team members" className={styles.memberList}>
               {members.map((member) => {
                 const selectedRole =
                   selectedRoles[member.userId] ?? member.role;
@@ -2080,32 +2154,40 @@ function TeamMembersContent({ teamId }: { teamId: number }) {
                       aria-busy={
                         savingRole || removingMember || leaving
                       }
+                      className={styles.memberCard}
                     >
-                      <h2 id={`member-${member.membershipId}`}>
-                        {member.displayName}
-                        {member.userId === me?.user.userId
-                          ? ' (you)'
-                          : ''}
-                      </h2>
+                      <span className={`${styles.memberAvatar} ${styles[toneFor(member.displayName)]}`} aria-hidden="true">
+                        {initialsFor(member.displayName)}
+                      </span>
+                      <div className={styles.memberInfo}>
+                        <h2 id={`member-${member.membershipId}`} className={styles.memberName}>
+                          {member.displayName}
+                          {member.userId === me?.user.userId
+                            ? ' (you)'
+                            : ''}
+                        </h2>
 
-                      <p>
-                        Current role:{' '}
-                        {member.role === 'LEAD'
-                          ? 'Team lead'
-                          : 'Member'}
-                      </p>
-
-                      <p>
-                        Joined:{' '}
-                        <time dateTime={member.joinedAt}>
-                          {joinedLabel}
-                        </time>
-                      </p>
+                        <p className={styles.memberMeta}>
+                          <span className={member.role === 'LEAD' ? 'pill pill-lime' : 'pill'}>
+                            <span className={styles.srOnly}>Current role: </span>
+                            {member.role === 'LEAD'
+                              ? 'Team lead'
+                              : 'Member'}
+                          </span>
+                          <span>
+                            Joined{' '}
+                            <time dateTime={member.joinedAt}>
+                              {joinedLabel}
+                            </time>
+                          </span>
+                        </p>
+                      </div>
 
                       {canManage && (
-                        <div className={styles.modalActions}>
+                        <div className={styles.memberControls}>
                           <label
                             htmlFor={`role-${member.membershipId}`}
+                            className={styles.srOnly}
                           >
                             Role for {member.displayName}
                           </label>
@@ -2466,15 +2548,15 @@ function TeamInvitationsSection({ teamId }: { teamId: number }) {
   }
 
   return (
-    <section aria-labelledby="team-invitations-title">
-      <h2 id="team-invitations-title">Team invitations</h2>
+    <section aria-labelledby="team-invitations-title" className={styles.panelCard}>
+      <h2 id="team-invitations-title" className={styles.cardTitle}>Team invitations</h2>
 
       <p>
         Invite people by email. Invitations expire after seven days.
         Recipients must sign in with the invited email address.
       </p>
 
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" className={styles.notice}>{notice}</p>}
 
       {actionError && (
         <p className={styles.error} role="alert">
@@ -2483,8 +2565,8 @@ function TeamInvitationsSection({ teamId }: { teamId: number }) {
       )}
 
       <form onSubmit={sendInvitation} aria-busy={sending}>
-        <fieldset disabled={formDisabled}>
-          <legend>Send an invitation</legend>
+        <fieldset disabled={formDisabled} className={styles.inviteGrid}>
+          <legend className={styles.inviteLegend}>Send an invitation</legend>
 
           <p>
             <label htmlFor="team-invite-email">
@@ -2566,7 +2648,8 @@ function TeamInvitationsSection({ teamId }: { teamId: number }) {
         </fieldset>
       </form>
 
-      <h3>Invitation history</h3>
+      <div className={styles.subHead}>
+      <h3 className={styles.subTitle}>Invitation history</h3>
 
       <button
         type="button"
@@ -2576,12 +2659,14 @@ function TeamInvitationsSection({ teamId }: { teamId: number }) {
       >
         {loading ? 'Loading...' : 'Refresh invitations'}
       </button>
+      </div>
 
       {invitationToRevoke && !loading && !loadError && (
         <section
           aria-labelledby="revoke-invitation-title"
           aria-describedby="revoke-invitation-description"
           aria-busy={revoking}
+        className={styles.confirmCard}
         >
           <h4 id="revoke-invitation-title">
             Revoke invitation for {invitationToRevoke.inviteeEmail}?
@@ -2623,9 +2708,9 @@ function TeamInvitationsSection({ teamId }: { teamId: number }) {
       ) : invitations.length === 0 ? (
         <p>No invitations have been sent for this team.</p>
       ) : (
-        <ul aria-label="Team invitation history">
+        <ul aria-label="Team invitation history" className={styles.rowList}>
           {invitations.map((invitation) => (
-            <li key={invitation.invitationId}>
+            <li key={invitation.invitationId}className={styles.inviteRow}>
               <article
                 aria-labelledby={`team-invitation-${invitation.invitationId}`}
                 aria-busy={
@@ -2789,8 +2874,8 @@ function TeamAuditLogSection({ teamId }: { teamId: number }) {
   }
 
   return (
-    <section aria-labelledby="team-audit-title">
-      <h2 id="team-audit-title">Audit history</h2>
+    <section aria-labelledby="team-audit-title" className={styles.panelCard}>
+      <h2 id="team-audit-title" className={styles.cardTitle}>Audit history</h2>
 
       <p>
         Sensitive team actions, newest first. User IDs are displayed
@@ -2835,11 +2920,12 @@ function TeamAuditLogSection({ teamId }: { teamId: number }) {
           {result.items.length === 0 ? (
             <p>No audit events were returned for this page.</p>
           ) : (
-            <ol aria-label="Team audit events">
+            <ol aria-label="Team audit events" className={styles.rowList}>
               {result.items.map((event) => (
                 <li key={event.auditId}>
                   <article
                     aria-labelledby={`audit-event-${event.auditId}`}
+                  className={styles.auditRow}
                   >
                     <h3 id={`audit-event-${event.auditId}`}>
                       {eventLabels[event.eventType]}
@@ -3123,15 +3209,17 @@ export function MyInvitationsPage() {
 
   return (
     <section className={styles.page}>
-      <h1 className={styles.title}>My invitations</h1>
-
-      <p>
-        Invitations sent to your account appear here. Accepting an
-        invitation adds you to that team with the role shown below.
-      </p>
-
-      <div className={styles.modalActions}>
-        <Link to="/teams">Back to teams</Link>
+      <div className={styles.pageHead}>
+        <div>
+          <p className="eyebrow">Inbox</p>
+          <h1 className={styles.title}>My invitations</h1>
+          <p className={styles.subtitle}>
+            Invitations sent to your account appear here. Accepting an
+            invitation adds you to that team with the role shown below.
+          </p>
+        </div>
+      <div className={styles.sectionTools}>
+        <Link to="/teams" className={styles.backLink}>Back to teams</Link>
 
         <button
           type="button"
@@ -3142,8 +3230,9 @@ export function MyInvitationsPage() {
           Refresh invitations
         </button>
       </div>
+      </div>
 
-      {notice && <p role="status">{notice}</p>}
+      {notice && <p role="status" className={styles.notice}>{notice}</p>}
 
       {authWarning && (
         <p className={styles.error} role="alert">
@@ -3183,9 +3272,16 @@ export function MyInvitationsPage() {
           </button>
         </div>
       ) : invitations.length === 0 ? (
-        <p>You have no pending invitations.</p>
+        <div className={styles.emptyState}>
+          <span className={styles.emptyIcon} aria-hidden="true">
+            <svg viewBox="0 0 24 24"><path d="M3 6h18v13H3z" /><path d="M3.5 6.5 12 12.5l8.5-6" className="flap" /></svg>
+          </span>
+          <strong>All caught up</strong>
+          <p>You have no pending invitations.</p>
+          <Link to="/teams" className="btn btn-primary">Go to my teams</Link>
+        </div>
       ) : (
-        <ul aria-label="Pending team invitations">
+        <ul aria-label="Pending team invitations" className={styles.inviteCards}>
           {invitations.map((invitation) => {
             const processingThisInvitation =
               pendingAction?.invitationId === invitation.invitationId;
@@ -3209,6 +3305,7 @@ export function MyInvitationsPage() {
                 <article
                   aria-labelledby={`invitation-${invitation.invitationId}`}
                   aria-busy={processingThisInvitation}
+                className={`${styles.inviteCard} ${styles[toneFor(invitation.teamName)]}`}
                 >
                   <h2 id={`invitation-${invitation.invitationId}`}>
                     {invitation.teamName}
@@ -3779,50 +3876,63 @@ function DashboardContent({ projectId }: { projectId: number }) {
 
   return (
     <section className={`${styles.page} ${dashboardStyles.dashboard}`}>
+      <p className={styles.backRow}>
+        <Link to={`/teams/${project.teamId}`} className={styles.backLink}>
+          <span aria-hidden="true">← </span>Back to team
+        </Link>
+      </p>
       <header className={dashboardStyles.header}>
-        <p>
-          <Link to={`/teams/${project.teamId}`}>
-            Back to team
-          </Link>
-        </p>
-
-        <h1>{project.name}</h1>
-
-        {projectNotice && <p role="status">{projectNotice}</p>}
-        {canEditProject && !editingProject && !archiveActive && (
-          <button type="button" onClick={() => {
-            setProjectNotice('');
-            setEditingProject(true);
-          }}>
-            Edit project
-          </button>
-        )}
-
-        <p>{project.description || 'No project description.'}</p>
-
-        <dl className={dashboardStyles.details}>
-          <dt>Status</dt>
-          <dd>{statusLabels[project.status]}</dd>
-
-          <dt>Target date</dt>
-          <dd>
-            {project.targetDate ? (
-              <time dateTime={project.targetDate}>
-                {project.targetDate}
-              </time>
-            ) : (
-              'No target date'
-            )}
-          </dd>
-
-          <dt>Project availability</dt>
-          <dd>
-            {project.archivedAt === null
-              ? 'Not archived'
-              : 'Archived'}
-          </dd>
-        </dl>
-
+        <div className={dashboardStyles.heroMain}>
+          <p className={dashboardStyles.heroEyebrow}>Project</p>
+          <h1>{project.name}</h1>
+          <p className={dashboardStyles.heroDescription}>{project.description || 'No project description.'}</p>
+          <dl className={dashboardStyles.details}>
+            <div>
+              <dt>Status</dt>
+              <dd>{statusLabels[project.status]}</dd>
+            </div>
+            <div>
+              <dt>Target date</dt>
+              <dd>
+                {project.targetDate ? (
+                  <time dateTime={project.targetDate}>
+                    {project.targetDate}
+                  </time>
+                ) : (
+                  'No target date'
+                )}
+              </dd>
+            </div>
+            <div>
+              <dt>Project availability</dt>
+              <dd>
+                {project.archivedAt === null
+                  ? 'Not archived'
+                  : 'Archived'}
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <div className={dashboardStyles.heroSide}>
+          {dashboard.progressPercent !== null && (
+            <p className={dashboardStyles.heroNumber} aria-hidden="true">
+              {Math.round(dashboard.progressPercent)}
+              <span>%</span>
+            </p>
+          )}
+          {dashboard.progressPercent !== null && (
+            <p className={dashboardStyles.heroCaption} aria-hidden="true">of effort points done</p>
+          )}
+          {canEditProject && !editingProject && !archiveActive && (
+            <button type="button" className={dashboardStyles.heroButton} onClick={() => {
+              setProjectNotice('');
+              setEditingProject(true);
+            }}>
+              Edit project
+            </button>
+          )}
+        </div>
+        {projectNotice && <p role="status" className={dashboardStyles.heroNotice}>{projectNotice}</p>}
         {project.archivedAt !== null && (
           <p role="note" className={dashboardStyles.archiveNotice}>
             This project is archived. Its information remains

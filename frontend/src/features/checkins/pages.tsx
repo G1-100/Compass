@@ -60,7 +60,7 @@ function TeamCheckins({ teamId }: { teamId: number }) {
 
   return (
     <div className={styles.page}>
-      <Link className={styles.back} to={`/teams/${teamId}`}>← Back to team</Link>
+      <Link className={styles.back} to={`/teams/${teamId}`}><span aria-hidden="true">← </span>Back to team</Link>
       <h1>Check-ins</h1>
       <div className={canManage ? styles.columns : undefined}>
         <section aria-label="Team check-ins" className={styles.listSection}>
@@ -201,7 +201,7 @@ function CheckinDetails({ checkinId }: { checkinId: number }) {
 
   return (
     <div className={styles.page}>
-      <Link className={styles.back} to={`/teams/${checkin.teamId}/checkins`}>← All check-ins</Link>
+      <Link className={styles.back} to={`/teams/${checkin.teamId}/checkins`}><span aria-hidden="true">← </span>All check-ins</Link>
       <h1>Check-in</h1>
       <ErrorBanner error={refreshError} onRetry={() => void writeFor('refresh').run(refreshCheckin)} />
       <section className={styles.card} aria-labelledby="meeting-time">

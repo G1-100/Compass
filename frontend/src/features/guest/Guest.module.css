@@ -176,3 +176,47 @@
   margin-left: auto;
   font-size: 14px;
 }
+
+/* ---- Design system overrides (DESIGN.md). Later rules win over the compact ones above. ---- */
+.label { color: var(--c-ink-3); font-size: 12.5px; letter-spacing: 0.06em; }
+.primaryButton, .secondaryButton, .dangerButton, .textButton { min-height: 40px; padding: 0 18px; border: 0; border-radius: var(--r-full); font-size: 14px; font-weight: 600; }
+.primaryButton { background: var(--c-lime); color: var(--c-forest); }
+.primaryButton:hover:not(:disabled) { background: var(--c-lime-hover); }
+.secondaryButton { background: var(--c-tint); color: var(--c-forest); }
+.secondaryButton:hover:not(:disabled) { background: var(--c-tint-hover); }
+.dangerButton { background: var(--c-negative-soft); color: var(--c-negative); }
+.dangerButton:hover:not(:disabled) { background: var(--c-negative); color: #fff; }
+.textButton { color: var(--c-forest); }
+.badge { border-radius: var(--r-full); font-weight: 600; }
+.badgeACTIVE, .taskDONE, .deadlineCOMPLETE { background: var(--c-positive-soft); color: var(--c-positive); }
+.badgeEXPIRED, .taskNOT_STARTED { background: var(--c-tint); color: var(--c-ink-2); }
+.badgeREVOKED, .taskBLOCKED, .deadlineOVERDUE { background: var(--c-negative-soft); color: var(--c-negative); }
+.taskIN_PROGRESS, .deadlineON_SCHEDULE { background: var(--c-blue); color: var(--c-ink); }
+.deadlineAPPROACHING { background: var(--c-warning-soft); color: var(--c-warning-ink); }
+.progressTrack { height: 12px; background: var(--c-tint); }
+.progressFill { background: var(--c-lime-active); }
+.panel { padding: 0; border: 0; background: transparent; }
+.panelTitle { font-size: 20px; font-weight: 700; }
+.field input, .copyInput { min-height: 44px; border: 0; border-radius: var(--r-sm); background: var(--c-tint); }
+.created { padding: 16px 18px; border: 0; border-radius: var(--r-md); background: var(--c-lime-soft); }
+.table th { color: var(--c-ink-3); font-size: 13px; border-bottom-color: var(--c-border); }
+.table td { border-bottom-color: var(--c-border); }
+
+.guestPage { background: #fff; }
+.guestHeader { border-bottom: 1px solid var(--c-border); background: rgba(255, 255, 255, 0.92); }
+.brand { color: var(--c-forest); font-family: var(--font-display); font-size: 22px; font-weight: 900; }
+.readOnly { padding: 4px 12px; border-radius: var(--r-full); background: var(--c-tint); color: var(--c-ink-2); font-weight: 600; }
+.guestMain { max-width: 1160px; padding: 36px 40px 72px; }
+.hero { border: 0; border-radius: var(--r-xl); background: var(--c-forest); color: #e8ebe6; padding: 36px; }
+.hero .label, .hero .summary { color: #d0d5ce; }
+.projectName { color: #fff; font-family: var(--font-display); font-size: clamp(40px, 6vw, 64px); line-height: 0.9; font-weight: 900; }
+.hero .progressTrack { background: rgba(255, 255, 255, 0.14); }
+.hero .progressFill { background: var(--c-lime); }
+.hero .progressValue { color: var(--c-lime); }
+.card { border: 0; border-radius: var(--r-lg); background: var(--c-tint); padding: 24px; }
+.cardTitle { font-size: 18px; font-weight: 700; }
+.avatar { background: var(--c-blue); color: var(--c-ink); }
+.unavailable { border: 0; border-radius: var(--r-xl); background: var(--c-tint); padding: 48px 32px; }
+.unavailable h1 { font-family: var(--font-display); font-size: 40px; line-height: 0.95; font-weight: 900; }
+.unavailable p { color: var(--c-ink-2); }
+@media (max-width: 640px) { .guestMain { padding: 24px 16px 48px; } .hero { padding: 24px; } }

@@ -1,6 +1,6 @@
 // sprints page: list, lead actions, complete sprint dialog and the backlog. owner: Siya.
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 import { ApiError } from '../../api/client';
 import { sprintsApi } from '../../api/sprints';
 import type { LocalDate, Sprint, SprintCompletionResult } from '../../api/types';
@@ -131,7 +131,13 @@ export function SprintsPage() {
 
   return (
     <section className="sprints-page">
-      <h1>Sprints</h1>
+      <header className="plan-head">
+        <Link to={`/projects/${projectId}`} className="plan-back">
+          <span aria-hidden="true">← </span>Project overview
+        </Link>
+        <h1>Sprints</h1>
+        <p>Time-boxed chunks of work. Start the next sprint when the current one wraps, and unfinished tasks roll forward.</p>
+      </header>
       {notice && (
         <p role="status" className="sprint-notice">
           {notice}

@@ -71,7 +71,10 @@ export function NotificationBell() {
 
   return (
     <Link to="/notifications" className={styles.bell} aria-label={count > 0 ? `Notifications, ${count} unread` : 'Notifications'}>
-      Notifications
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15z" />
+        <path d="M10 20a2 2 0 0 0 4 0" />
+      </svg>
       {count > 0 && (
         <span className={styles.bellBadge} aria-hidden="true">
           {count > 99 ? '99+' : count}

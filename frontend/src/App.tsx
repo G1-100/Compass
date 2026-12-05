@@ -4,6 +4,7 @@
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router';
 import { AuthProvider } from './auth/AuthContext';
 import { RequireAuth } from './auth/RequireAuth';
+import { AuthShell, NotFoundPage } from './components/AuthShell';
 import { Layout } from './components/Layout';
 import { ActivatePage, AdminUsersPage, PasswordResetPage, ProfilePage, RegisterPage, SignInPage } from './features/auth/pages';
 import { CheckinDetailPage, CheckinsPage } from './features/checkins/pages';
@@ -21,10 +22,10 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           {/* Public */}
-          <Route path="/sign-in" element={<SignInPage />} />
-          <Route path="/register" element={<RegisterPage />} />
-          <Route path="/activate" element={<ActivatePage />} />
-          <Route path="/reset-password" element={<PasswordResetPage />} />
+          <Route path="/sign-in" element={<AuthShell><SignInPage /></AuthShell>} />
+          <Route path="/register" element={<AuthShell><RegisterPage /></AuthShell>} />
+          <Route path="/activate" element={<AuthShell><ActivatePage /></AuthShell>} />
+          <Route path="/reset-password" element={<AuthShell><PasswordResetPage /></AuthShell>} />
           <Route path="/guest/:token" element={<GuestViewPage />} />
 
           {/* Signed in */}
@@ -65,7 +66,7 @@ export default function App() {
 }
 
 function NotFound() {
-  return <p>Page not found.</p>;
+  return <NotFoundPage />;
 }
 
 /** Helper for pages: const projectId = useNumberParam('projectId'); */
