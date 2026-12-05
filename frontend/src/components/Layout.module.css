@@ -1,74 +1,208 @@
+/* App shell. Tokens live in styles.css. */
+
+.skip {
+  position: absolute;
+  left: 16px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 16px;
+  border-radius: var(--r-full);
+  background: var(--c-forest);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip:focus { top: 12px; }
+
 .topbar {
-  position: relative;
-  height: 64px;
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: saturate(180%) blur(12px);
+  border-bottom: 1px solid var(--c-border);
+}
+
+.inner {
+  max-width: 1240px;
+  height: 72px;
+  margin: 0 auto;
+  padding: 0 40px;
   display: flex;
   align-items: center;
   gap: 28px;
-  padding: 0 32px;
-  background: rgba(255, 255, 255, 0.96);
-  border-bottom: 1px solid #eceef0;
 }
 
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 9px;
-  color: #202124;
+  gap: 10px;
+  color: var(--c-ink);
   text-decoration: none;
-  font-size: 18px;
-  font-weight: 750;
-  letter-spacing: -0.02em;
+  border-radius: var(--r-full);
 }
 
 .brandMark {
-  width: 30px;
-  height: 30px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  border-radius: 9px;
-  background: #47b967;
-  color: #fff;
-  font-size: 15px;
-  box-shadow: 0 5px 14px rgba(71, 185, 103, 0.18);
+  border-radius: 12px;
+  background: var(--c-lime);
+  color: var(--c-forest);
+}
+
+.brandMark svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.brandMark svg path {
+  fill: currentColor;
+  stroke-width: 1.2;
+}
+
+.brandName {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
 }
 
 .primaryNav {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 4px;
 }
 
-.primaryNav a,
-.profile {
-  color: #65686d;
-  text-decoration: none;
-  font-size: 14px;
+.primaryNav a {
+  height: 40px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 16px;
+  border-radius: var(--r-full);
+  color: var(--c-ink-2);
+  font-size: 15px;
   font-weight: 600;
+  text-decoration: none;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
-.primaryNav :global(a.active),
-.profile:global(.active) {
-  color: #202124;
+.primaryNav a:hover {
+  background: var(--c-tint);
+  color: var(--c-forest);
+}
+
+.primaryNav :global(a.active) {
+  background: var(--c-forest);
+  color: #fff;
 }
 
 .topbarRight {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: 10px;
+}
+
+.profile {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 14px 0 4px;
+  border-radius: var(--r-full);
+  color: var(--c-ink);
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background-color 150ms ease;
+}
+
+.profile:hover,
+.profile:global(.active) {
+  background: var(--c-tint);
+}
+
+.avatar {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--c-blue);
+  color: var(--c-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.profileName {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .signOut {
+  height: 40px;
+  padding: 0 14px;
   border: 0;
+  border-radius: var(--r-full);
   background: transparent;
-  color: #65686d;
-  cursor: pointer;
+  color: var(--c-ink-3);
   font-size: 14px;
   font-weight: 600;
+  cursor: pointer;
 }
 
-.signOut:hover,
-.primaryNav a:hover,
-.profile:hover {
-  color: #329b51;
+.signOut:hover {
+  background: var(--c-tint);
+  color: var(--c-forest);
+}
+
+.footer {
+  max-width: 1240px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 28px 40px 36px;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  border-top: 1px solid var(--c-border);
+  color: var(--c-ink-3);
+  font-size: 13px;
+}
+
+@media (max-width: 1080px) {
+  .profileName { display: none; }
+  .profile { padding: 0 4px; }
+}
+
+@media (max-width: 900px) {
+  .inner { padding: 0 20px; gap: 16px; }
+  .topbarRight :global(form[role='search']) { display: none; }
+}
+
+@media (max-width: 680px) {
+  .inner {
+    height: auto;
+    padding: 10px 16px;
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .brandName { font-size: 20px; }
+  .primaryNav {
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .primaryNav a { height: 36px; padding: 0 14px; font-size: 14px; flex: 0 0 auto; }
+  .signOut { display: none; }
+  .footer { flex-direction: column; padding: 24px 16px 32px; }
 }

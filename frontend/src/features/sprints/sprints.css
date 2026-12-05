@@ -1,25 +1,60 @@
-/* styles for the sprints and milestones pages. owner: Siya. */
-.sprints-page, .milestones-page { display: grid; gap: 16px; }
-.sprint-notice { background: #dafbe1; border: 1px solid #4ac26b; border-radius: 6px; padding: 8px 12px; margin: 0; }
-.sprint-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; }
-.sprint-form label, .milestone-form label { display: grid; gap: 4px; font-size: 0.875rem; }
+/* styles for the sprints and milestones pages. owner: Siya. Tokens live in styles.css (see DESIGN.md). */
+.sprints-page, .milestones-page { display: grid; gap: 16px; max-width: 960px; }
+.sprints-page > h1, .milestones-page > h1 { margin: 0 0 4px; }
+.plan-head { display: grid; gap: 10px; margin-bottom: 8px; }
+.plan-head p { margin: 0; max-width: 60ch; color: var(--c-ink-2); font-size: 16px; }
+.plan-back { justify-self: start; display: inline-flex; align-items: center; height: 36px; padding: 0 14px; border-radius: var(--r-full); background: var(--c-tint); color: var(--c-forest); font-size: 14px; font-weight: 600; text-decoration: none; }
+.plan-back:hover { background: var(--c-tint-hover); }
+
+.sprint-notice { margin: 0; padding: 12px 16px; border-radius: var(--r-md); background: var(--c-positive-soft); color: var(--c-positive); font-weight: 600; }
+
+.sprint-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 20px; border-radius: var(--r-lg); background: var(--c-tint); }
+.sprint-form input, .milestone-form input, .milestone-form textarea { background: #fff; }
+.sprint-form label, .milestone-form label { display: grid; gap: 6px; color: var(--c-ink-2); font-size: 14px; font-weight: 600; }
 .sprint-form .form-error, .milestone-form .form-error { flex-basis: 100%; }
-.sprint-list, .backlog-list, .milestone-list, .task-picker { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.sprint-row, .milestone, .backlog-section { background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 12px 16px; }
-.sprint-row, .milestone-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
-.sprint-row .actions, .milestone .actions { margin-left: auto; display: flex; gap: 8px; }
-.status-badge { font-size: 0.75rem; font-weight: 600; border-radius: 999px; padding: 2px 8px; border: 1px solid #d0d7de; background: #f6f8fa; }
-.status-badge.active, .status-badge.on_schedule { background: #ddf4ff; border-color: #54aeff; }
-.status-badge.completed, .status-badge.complete { background: #dafbe1; border-color: #4ac26b; }
-.status-badge.approaching { background: #fff8c5; border-color: #d4a72c; }
-.status-badge.overdue { background: #ffebe9; border-color: #ff8182; }
-.milestone.approaching { border-left: 4px solid #d4a72c; }
-.milestone.overdue { border-left: 4px solid #cf222e; }
-.progress { height: 8px; background: #eaeef2; border-radius: 4px; overflow: hidden; }
-.progress-fill { height: 100%; background: #1a7f37; }
-.milestone-form { display: grid; gap: 12px; background: #fff; border: 1px solid #d0d7de; border-radius: 8px; padding: 16px; }
-.task-picker { max-height: 220px; overflow-y: auto; border: 1px solid #d0d7de; border-radius: 6px; padding: 8px; }
-.task-picker label { display: flex; gap: 8px; align-items: center; }
-.dialog .dialog-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 16px; }
-.progress-row { display: flex; align-items: center; gap: 12px; }
+
+.sprint-list, .backlog-list, .milestone-list, .task-picker { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+
+.sprint-row, .milestone, .backlog-section { padding: 18px 22px; border-radius: var(--r-lg); background: var(--c-tint); }
+.sprint-row { position: relative; min-height: 72px; font-size: 15px; }
+.sprint-row strong, .milestone-head strong { font-size: 17px; }
+.sprint-row:has(.status-badge.active) { background: var(--c-forest); color: #e8ebe6; }
+.sprint-row:has(.status-badge.active) strong { color: #fff; }
+.sprint-row:has(.status-badge.active) .muted { color: #d0d5ce; }
+.sprint-row:has(.status-badge.active) button { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.sprint-row:has(.status-badge.active) button:hover { background: rgba(255, 255, 255, 0.22); }
+.sprint-row:has(.status-badge.active) button:first-child { background: var(--c-lime); color: var(--c-forest); }
+.sprint-row:has(.status-badge.completed) { opacity: 0.75; }
+
+.sprint-row, .milestone-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.sprint-row .actions, .milestone .actions { display: flex; gap: 8px; margin-left: auto; }
+.sprint-row .actions button, .milestone .actions button { min-height: 36px; padding: 0 16px; background: #fff; }
+
+.status-badge { display: inline-flex; align-items: center; height: 26px; padding: 0 11px; border-radius: var(--r-full); background: #fff; color: var(--c-ink-2); font-size: 12.5px; font-weight: 600; }
+.status-badge.active { background: var(--c-lime); color: var(--c-forest); }
+.status-badge.on_schedule { background: var(--c-blue); color: var(--c-ink); }
+.status-badge.completed, .status-badge.complete { background: var(--c-positive-soft); color: var(--c-positive); }
+.status-badge.approaching { background: var(--c-warning-soft); color: var(--c-warning-ink); }
+.status-badge.overdue { background: var(--c-negative-soft); color: var(--c-negative); }
+
+.milestone { display: grid; gap: 12px; padding: 24px; }
+.milestone p { margin: 0; }
+.milestone.approaching { box-shadow: inset 4px 0 0 var(--c-warning); }
+.milestone.overdue { background: var(--c-negative-soft); box-shadow: inset 4px 0 0 var(--c-negative); }
+
+.progress { height: 12px; overflow: hidden; border-radius: var(--r-full); background: rgba(22, 51, 0, 0.1); }
+.progress-fill { height: 100%; border-radius: var(--r-full); background: var(--c-lime-active); transition: width 400ms ease-out; }
+.progress-row { display: flex; align-items: center; gap: 12px; font-weight: 700; }
 .progress-row .progress { flex: 1; }
+
+.backlog-section h2 { margin: 0 0 12px; font-size: 20px; }
+.backlog-list li { padding: 12px 16px; border-radius: var(--r-md); background: #fff; font-weight: 600; }
+.backlog-list .muted { font-weight: 400; }
+
+.milestone-form { display: grid; gap: 14px; padding: 24px; border-radius: var(--r-lg); background: var(--c-tint); }
+.task-picker { max-height: 240px; overflow-y: auto; padding: 8px; border-radius: var(--r-md); background: #fff; }
+.task-picker label { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: var(--r-sm); color: var(--c-ink); font-weight: 500; }
+.task-picker label:hover { background: var(--c-tint); }
+
+.dialog h2 { margin: 0 0 12px; font-family: var(--font-display); font-size: 32px; line-height: 0.95; font-weight: 900; }
+.dialog .dialog-actions, .milestone-form .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

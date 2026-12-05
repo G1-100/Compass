@@ -1,28 +1,42 @@
-/* Workload and alerts UI. */
+/* Workload and alerts UI. Tokens live in styles.css (see DESIGN.md). */
 
-.wl-page,
-.wl-panel {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  padding: 20px 24px;
-  margin-bottom: 16px;
+.wl-page {
+  max-width: 880px;
 }
 
-.wl-page h1,
+.wl-panel {
+  padding: 28px;
+  margin-bottom: 16px;
+  border-radius: var(--r-lg);
+  box-shadow: inset 0 0 0 1px var(--c-border);
+}
+
+.wl-page h1 {
+  margin: 0 0 14px;
+  font-family: var(--font-display);
+  font-size: clamp(40px, 6vw, 64px);
+  line-height: 0.88;
+  font-weight: 900;
+  letter-spacing: -0.015em;
+}
+
 .wl-panel h2 {
-  margin: 0 0 4px;
+  margin: 0 0 6px;
+  font-size: 20px;
+  font-weight: 700;
 }
 
 .wl-lead {
-  margin: 0 0 16px;
   max-width: 60ch;
+  margin: 0 0 24px;
+  color: var(--c-ink-2);
+  font-size: 16px;
 }
 
 .wl-header {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 8px 16px;
 }
@@ -30,52 +44,49 @@
 .wl-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
+  gap: 8px;
 }
 
 /* ---- buttons and links ---- */
 
 .wl-button {
-  border: 1px solid var(--line);
-  background: var(--surface);
-  color: var(--ink);
-  border-radius: 6px;
-  padding: 6px 12px;
+  min-height: 40px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: var(--r-full);
+  background: var(--c-tint);
+  color: var(--c-forest);
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease;
 }
 
 .wl-button:hover:not(:disabled) {
-  border-color: var(--muted);
+  background: var(--c-tint-hover);
 }
 
 .wl-button--primary {
-  background: var(--accent);
-  border-color: var(--accent-dark);
-  color: #fff;
-  font-weight: 600;
+  min-height: 46px;
+  padding: 0 24px;
+  background: var(--c-lime);
+  font-size: 15px;
 }
 
 .wl-button--primary:hover:not(:disabled) {
-  background: var(--accent-dark);
-  border-color: var(--accent-dark);
+  background: var(--c-lime-hover);
 }
 
 .wl-button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.wl-button:focus-visible,
-.wl-input:focus-visible,
-.wl-link:focus-visible,
-.wl-checkbox input:focus-visible {
-  outline: 2px solid var(--accent-dark);
-  outline-offset: 2px;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .wl-link {
-  color: var(--accent-dark);
+  color: var(--c-forest);
+  font-weight: 600;
+  text-underline-offset: 3px;
 }
 
 /* ---- workload table ---- */
@@ -86,62 +97,69 @@
 
 .wl-table {
   width: 100%;
-  border-collapse: collapse;
   min-width: 560px;
+  border-collapse: collapse;
+  font-size: 14.5px;
 }
 
 .wl-table th,
 .wl-table td {
+  padding: 12px 12px 12px 0;
+  border-bottom: 1px solid var(--c-border);
   text-align: left;
-  padding: 10px 12px 10px 0;
-  border-bottom: 1px solid var(--line);
   vertical-align: middle;
 }
 
+.wl-table tr:last-child td {
+  border-bottom: 0;
+}
+
 .wl-table th {
+  color: var(--c-ink-3);
+  font-size: 13px;
   font-weight: 600;
-  color: var(--muted);
-  font-size: 0.875rem;
 }
 
 .wl-table .wl-num {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
 }
 
 .wl-track {
   position: relative;
-  height: 10px;
+  height: 12px;
   min-width: 140px;
-  background: #eef0f2;
-  border-radius: 5px;
+  border-radius: var(--r-full);
+  background: var(--c-tint);
 }
 
 .wl-fill {
   height: 100%;
-  border-radius: 5px;
-  background: var(--accent);
+  border-radius: var(--r-full);
+  background: var(--c-lime-active);
 }
 
-.wl-fill--overload { background: #cf222e; }
-.wl-fill--capacity { background: #0969da; }
+.wl-fill--overload { background: var(--c-negative); }
+.wl-fill--capacity { background: #3fb8b8; }
 
 /* Marks where the member's share of available hours sits on the same 0-100% scale. */
 .wl-tick {
   position: absolute;
-  top: -4px;
-  bottom: -4px;
-  width: 2px;
-  margin-left: -1px;
-  background: var(--ink);
+  top: -5px;
+  bottom: -5px;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--c-forest);
 }
 
 .wl-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 20px;
-  margin: 12px 0 0;
-  font-size: 0.875rem;
+  margin: 14px 0 0;
+  font-size: 13.5px;
 }
 
 .wl-legend span {
@@ -151,145 +169,189 @@
 }
 
 .wl-swatch-fill {
-  width: 16px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--accent);
+  width: 18px;
+  height: 10px;
+  border-radius: var(--r-full);
+  background: var(--c-lime-active);
 }
 
 .wl-swatch-tick {
-  width: 2px;
-  height: 12px;
-  background: var(--ink);
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+  background: var(--c-forest);
 }
 
 /* ---- badges ---- */
 
 .wl-badge {
-  display: inline-block;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 0.8125rem;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: var(--r-full);
+  font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .wl-badge--overload,
-.wl-badge--high { background: #ffebe9; color: #a40e26; }
-.wl-badge--capacity { background: #ddf4ff; color: #0550ae; }
+.wl-badge--high { background: var(--c-negative-soft); color: var(--c-negative); }
+.wl-badge--capacity { background: var(--c-blue); color: var(--c-ink); }
 .wl-badge--balanced,
-.wl-badge--low { background: #eaeef2; color: #424a53; }
-.wl-badge--medium { background: #fff8c5; color: #7d4e00; }
+.wl-badge--low { background: var(--c-tint); color: var(--c-ink-2); }
+.wl-badge--medium { background: var(--c-warning-soft); color: var(--c-warning-ink); }
 
 /* ---- states ---- */
 
 .wl-empty {
-  padding: 16px 0 4px;
+  display: grid;
+  gap: 6px;
+  padding: 28px;
+  border-radius: var(--r-lg);
+  background: var(--c-tint);
+  color: var(--c-ink-2);
 }
 
 .wl-empty strong {
   display: block;
+  color: var(--c-ink);
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 900;
+}
+
+.wl-notice,
+.wl-success {
+  margin-bottom: 16px;
+  padding: 12px 16px;
+  border-radius: var(--r-md);
+  font-weight: 500;
 }
 
 .wl-notice {
-  background: #ddf4ff;
-  border: 1px solid #54aeff;
-  padding: 8px 12px;
-  border-radius: 6px;
-  margin-bottom: 12px;
+  background: var(--c-warning-soft);
+  color: var(--c-warning-ink);
 }
 
 .wl-success {
-  background: #dafbe1;
-  border: 1px solid #4ac26b;
-  padding: 8px 12px;
-  border-radius: 6px;
-  margin-top: 12px;
+  margin: 16px 0 0;
+  background: var(--c-positive-soft);
+  color: var(--c-positive);
+  font-weight: 600;
 }
 
 .wl-banner-space {
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 
 /* ---- availability form ---- */
 
 .wl-form {
   display: grid;
-  gap: 16px;
-  max-width: 420px;
+  gap: 20px;
+  max-width: 480px;
+  padding: 28px;
+  border-radius: var(--r-lg);
+  background: var(--c-tint);
 }
 
 .wl-field {
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 
 .wl-field label {
+  color: var(--c-ink-2);
+  font-size: 14px;
   font-weight: 600;
 }
 
 .wl-input {
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 8px 10px;
-  background: var(--surface);
-  color: var(--ink);
+  min-height: 52px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: #fff;
+  color: var(--c-ink);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.wl-input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--c-forest);
 }
 
 .wl-input[aria-invalid='true'] {
-  border-color: #cf222e;
+  box-shadow: inset 0 0 0 2px var(--c-negative);
 }
 
 .wl-checkbox {
   display: grid;
   grid-template-columns: auto 1fr;
-  gap: 4px 10px;
   align-items: start;
+  gap: 4px 12px;
+  font-weight: 600;
 }
 
 .wl-checkbox input {
-  margin-top: 5px;
+  margin-top: 3px;
 }
 
 .wl-checkbox .muted {
   grid-column: 2;
+  font-weight: 400;
 }
 
 .wl-hint {
-  font-size: 0.875rem;
+  font-size: 13.5px;
 }
 
 /* ---- alerts ---- */
 
 .wl-filters {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
+  gap: 4px;
+  margin-bottom: 20px;
+  padding: 4px;
+  border-radius: var(--r-full);
+  background: var(--c-tint);
 }
 
-.wl-button[aria-pressed='true'] {
-  background: var(--ink);
-  border-color: var(--ink);
+.wl-filters .wl-button {
+  background: transparent;
+}
+
+.wl-filters .wl-button[aria-pressed='true'] {
+  background: var(--c-forest);
   color: #fff;
 }
 
 .wl-alerts {
-  list-style: none;
+  display: grid;
+  gap: 12px;
   margin: 0;
   padding: 0;
+  list-style: none;
 }
 
 .wl-alert {
   display: grid;
-  gap: 6px;
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
+  gap: 8px;
+  padding: 22px 24px;
+  border-radius: var(--r-lg);
+  background: var(--c-tint);
 }
 
-.wl-alert:last-child {
-  border-bottom: 0;
+.wl-alert:has(.wl-badge--high) {
+  background: var(--c-negative-soft);
+}
+
+.wl-alert:has(.wl-badge--medium) {
+  background: var(--c-warning-soft);
 }
 
 .wl-alert-head {
@@ -300,31 +362,38 @@
 }
 
 .wl-alert-type {
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 700;
 }
 
 .wl-alert-reason {
-  margin: 0;
   max-width: 70ch;
+  margin: 0;
+  font-size: 15.5px;
 }
 
 .wl-alert-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 2px 16px;
-  font-size: 0.875rem;
+  font-size: 13.5px;
 }
 
 .wl-alert-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
   align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.wl-alert-actions .wl-button {
+  background: #fff;
 }
 
 @media (max-width: 600px) {
-  .wl-page,
-  .wl-panel {
-    padding: 16px;
+  .wl-panel,
+  .wl-form {
+    padding: 20px;
   }
 }
